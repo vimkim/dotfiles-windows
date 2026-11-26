@@ -318,6 +318,83 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual((config / "mise.nu").read_text(encoding="utf-8"), "")
         self.assertEqual((config / "zoxide.nu").read_text(encoding="utf-8"), "")
 
+    def install_agent_mocks(self):
+        echo_script = self.mock_bin / "echo_args.py"
+        echo_script.write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")
+        for tool in ("claude", "codex"):
+            (self.mock_bin / f"{tool}.cmd").write_text(
+                f'@echo off\n"{sys.executable}" -X utf8 "{echo_script}" %*\n', encoding="utf-8"
+            )
+
+    def test_nushell_ai_cx_bypass_and_cxx(self):
+        self.install_agent_mocks()
+        self.assertEqual(
+            json.loads(self.success(self.aliases('ai --resume "hello world"'))),
+            ["--dangerously-skip-permissions", "--resume", "hello world"],
+        )
+        self.assertEqual(
+            json.loads(self.success(self.aliases('cx exec "check status"'))),
+            ["--dangerously-bypass-approvals-and-sandbox", "exec", "check status"],
+        )
+        nested = self.data / "sub/DeepTarget"
+        nested.mkdir(parents=True)
+        result = self.aliases("cxx; print $env.PWD", extra={"FZF_DEFAULT_OPTS": "--filter=DeepTarget"})
+        self.assertEqual(self.success(result).splitlines()[-1], str(nested))
+
+    def test_powershell_ai_cx_bypass_and_cxx(self):
+        self.install_agent_mocks()
+        profile = REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
+        self.assertEqual(
+            json.loads(self.success(self.run_command(["pwsh", "-NoProfile", "-Command", f". '{profile}'; ai --resume 'hello world'"]))),
+            ["--dangerously-skip-permissions", "--resume", "hello world"],
+        )
+        self.assertEqual(
+            json.loads(self.success(self.run_command(["pwsh", "-NoProfile", "-Command", f". '{profile}'; cx exec 'check status'"]))),
+            ["--dangerously-bypass-approvals-and-sandbox", "exec", "check status"],
+        )
+        nested = self.data / "sub/DeepTarget"
+        nested.mkdir(parents=True)
+        result = self.run_command(
+            ["pwsh", "-NoProfile", "-Command", f". '{profile}'; cxx; (Get-Location).Path"],
+            extra={"FZF_DEFAULT_OPTS": "--filter=DeepTarget"},
+        )
+        self.assertEqual(self.success(result).splitlines()[-1], str(nested))
+
+    def test_windows_terminal_ghostty_theme(self):
+        settings_path = REPO / "AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        defaults = settings["profiles"]["defaults"]
+        self.assertEqual(defaults["colorScheme"], "Ghostty Default")
+        self.assertNotIn("background", defaults)
+        schemes = {scheme["name"]: scheme for scheme in settings["schemes"]}
+        self.assertIn("Ghostty Default", schemes)
+        self.assertEqual(
+            schemes["Ghostty Default"],
+            {
+                "name": "Ghostty Default",
+                "background": "#282C34",
+                "foreground": "#FFFFFF",
+                "cursorColor": "#FFFFFF",
+                "selectionBackground": "#FFFFFF",
+                "black": "#1D1F21",
+                "red": "#CC6666",
+                "green": "#B5BD68",
+                "yellow": "#F0C674",
+                "blue": "#81A2BE",
+                "purple": "#B294BB",
+                "cyan": "#8ABEB7",
+                "white": "#C5C8C6",
+                "brightBlack": "#666666",
+                "brightRed": "#D54E53",
+                "brightGreen": "#B9CA4A",
+                "brightYellow": "#E7C547",
+                "brightBlue": "#7AA6DA",
+                "brightPurple": "#C397D8",
+                "brightCyan": "#70C0B1",
+                "brightWhite": "#EAEAEA",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -183,11 +183,27 @@ function cz {
     Invoke-List
 }
 
+function ai {
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+        Write-Warning 'ai requires claude.'
+        return
+    }
+    claude --dangerously-skip-permissions @args
+}
+
 function cx {
+    if (-not (Get-Command codex -ErrorAction SilentlyContinue)) {
+        Write-Warning 'cx requires codex.'
+        return
+    }
+    codex --dangerously-bypass-approvals-and-sandbox @args
+}
+
+function cxx {
     param([string]$Query = '')
     if (-not (Get-Command fd -ErrorAction SilentlyContinue) -or
         -not (Get-Command fzf -ErrorAction SilentlyContinue)) {
-        Write-Warning 'cx requires fd and fzf.'
+        Write-Warning 'cxx requires fd and fzf.'
         return
     }
     $selected = fd --type d --hidden --no-ignore --exclude .git | fzf --height 60% --reverse "--query=$Query"

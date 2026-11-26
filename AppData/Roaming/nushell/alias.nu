@@ -181,14 +181,15 @@ $env.config.keybindings = (
 # Misc Aliases in Alphabetical Order
 ###############################################################################
 
-alias ai = claude
+alias ai = claude --dangerously-skip-permissions
 alias ali = nvim ($nu.default-config-dir | path join alias.nu)
 alias c = cl
 alias cc = claude
 alias cla = claude
 alias co = claude
-def --env cx [query: string = ""] {
-  if (which fd | is-empty) or (which fzf | is-empty) { error make {msg: "cx requires fd and fzf."} }
+alias cx = codex --dangerously-bypass-approvals-and-sandbox
+def --env cxx [query: string = ""] {
+  if (which fd | is-empty) or (which fzf | is-empty) { error make {msg: "cxx requires fd and fzf."} }
   let selected = (do { ^fd -H -I -t d --exclude .git | ^fzf --height=60% --reverse --query=$query } | complete)
   if $selected.exit_code == 0 and ($selected.stdout | str trim | is-not-empty) { cl ($selected.stdout | str trim) }
 }

@@ -16,6 +16,10 @@
             "id": "User.paste"
         },
         {
+            "command": "find",
+            "id": "User.find"
+        },
+        {
             "command": 
             {
                 "action": "splitPane",
@@ -23,10 +27,6 @@
                 "splitMode": "duplicate"
             },
             "id": "User.splitPane.A6751878"
-        },
-        {
-            "command": "find",
-            "id": "User.find"
         },
         {
             "command": 
@@ -41,24 +41,24 @@
     "centerOnLaunch": true,
     "copyFormatting": "none",
     "copyOnSelect": false,
-    "defaultProfile": "{854b6d96-6669-4162-af3a-51ae4ab06379}",
+    "defaultProfile": "{51855cb2-8cce-5362-8f54-464b92b32386}",
     "keybindings": 
     [
+        {
+            "id": null,
+            "keys": "ctrl+v"
+        },
         {
             "id": "User.find",
             "keys": "ctrl+shift+f"
         },
         {
             "id": null,
-            "keys": "ctrl+v"
+            "keys": "win+sc(41)"
         },
         {
             "id": "User.newTab.Nushell",
             "keys": "ctrl+1"
-        },
-        {
-            "id": null,
-            "keys": "win+sc(41)"
         },
         {
             "id": "User.copy.644BA8F2",
@@ -73,36 +73,24 @@
     "newTabMenu": 
     [
         {
-            "icon": null,
-            "profile": "{47302f9c-1ac4-566c-aa3e-8cf29889d6ab}",
-            "type": "profile"
-        },
-        {
-            "icon": null,
-            "profile": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
-            "type": "profile"
-        },
-        {
-            "icon": null,
-            "profile": "{854b6d96-6669-4162-af3a-51ae4ab06379}",
-            "type": "profile"
-        },
-        {
             "type": "remainingProfiles"
         }
     ],
+    "newTabPosition": "afterCurrentTab",
     "profiles": 
     {
         "defaults": 
         {
             "adjustIndistinguishableColors": "never",
+            "antialiasingMode": "grayscale",
             "backgroundImage": null,
             "backgroundImageOpacity": 0.07,
             "colorScheme": "Ghostty Default",
             "font": 
             {
-                "face": "Maple Mono NF, Jetendard",
-                "weight": "medium"
+                "cellHeight": "1.4",
+                "face": "Jetendard, Maple Mono NF, D2CodingLigature Nerd Font Propo, DepartureMono Nerd Font Mono, Elice DigitalCoding ver.H",
+                "size": 14
             },
             "intenseTextStyle": "all",
             "padding": "4"
@@ -122,6 +110,7 @@
                 "source": "Windows.Terminal.PowershellCore"
             },
             {
+                "colorScheme": "Catppuccin Macchiato",
                 "guid": "{2c4de342-38b7-51cf-b940-2309a097f518}",
                 "hidden": true,
                 "name": "Ubuntu",
@@ -129,19 +118,9 @@
             },
             {
                 "guid": "{51855cb2-8cce-5362-8f54-464b92b32386}",
-                "hidden": true,
+                "hidden": false,
                 "name": "Ubuntu",
                 "source": "CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc"
-            },
-            {
-                "commandline": "C:\\WINDOWS\\system32\\wsl.exe --distribution-id {f401fa7c-289b-43e0-bb61-6fd67367b3c1}",
-                "guid": "{854b6d96-6669-4162-af3a-51ae4ab06379}",
-                "hidden": false,
-                "icon": "C:\\Users\\vimkim\\AppData\\Local\\wsl\\{f401fa7c-289b-43e0-bb61-6fd67367b3c1}\\shortcut.ico",
-                "name": "Ubuntu",
-                "pathTranslationStyle": "wsl",
-                "startingDirectory": "~",
-                "suppressApplicationTitle": true
             },
             {
                 "commandline": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
@@ -177,18 +156,6 @@
                 "guid": "{0b3a4754-f28c-5ac6-87a5-3e5b509a5004}",
                 "hidden": false,
                 "name": "Developer Command Prompt for VS 2017",
-                "source": "Windows.Terminal.VisualStudio"
-            },
-            {
-                "guid": "{9d39b4e8-a7e8-5dc2-a50b-0b944faf02e5}",
-                "hidden": false,
-                "name": "Developer Command Prompt for VS 2022",
-                "source": "Windows.Terminal.VisualStudio"
-            },
-            {
-                "guid": "{6e13af3a-3a3d-5eb2-9596-ea4b0de559a1}",
-                "hidden": false,
-                "name": "Developer PowerShell for VS 2022",
                 "source": "Windows.Terminal.VisualStudio"
             }
         ]
@@ -265,6 +232,29 @@
             "yellow": "#EED49F"
         },
         {
+            "background": "#1E1E2E",
+            "black": "#45475A",
+            "blue": "#89B4FA",
+            "brightBlack": "#585B70",
+            "brightBlue": "#89B4FA",
+            "brightCyan": "#94E2D5",
+            "brightGreen": "#A6E3A1",
+            "brightPurple": "#F5C2E7",
+            "brightRed": "#F38BA8",
+            "brightWhite": "#A6ADC8",
+            "brightYellow": "#F9E2AF",
+            "cursorColor": "#F5E0DC",
+            "cyan": "#94E2D5",
+            "foreground": "#CDD6F4",
+            "green": "#A6E3A1",
+            "name": "Catppuccin Mocha",
+            "purple": "#F5C2E7",
+            "red": "#F38BA8",
+            "selectionBackground": "#585B70",
+            "white": "#BAC2DE",
+            "yellow": "#F9E2AF"
+        },
+        {
             "background": "#000000",
             "black": "#45475A",
             "blue": "#89B4FA",
@@ -311,7 +301,7 @@
             "yellow": "#F0C674"
         }
     ],
-    "showTabsFullscreen": false,
+    "showTabsFullscreen": true,
     "showTabsInTitlebar": true,
     "showTerminalTitleInTitlebar": false,
     "tabWidthMode": "titleLength",

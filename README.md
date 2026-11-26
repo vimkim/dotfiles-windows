@@ -172,8 +172,10 @@ and editor unchanged.
 | Command | Behavior |
 | --- | --- |
 | `c`, `cv`, `cl` | Pick an immediate child directory, then list it; an explicit path navigates directly. |
+| `ai [ARGS...]` | Launch Claude Code in bypass mode (`claude --dangerously-skip-permissions`). |
+| `cx [ARGS...]` | Launch Codex in bypass mode (`codex --dangerously-bypass-approvals-and-sandbox`). |
 | `cz QUERY` | Use zoxide's interactive picker. Nu and both PowerShell profiles initialize zoxide when installed. |
-| `cx QUERY` | Recursively pick a directory in the current tree. |
+| `cxx QUERY` | Recursively pick a directory in the current tree. |
 | `vc QUERY` | Pick and edit a file; searches one level by default. |
 | `cf QUERY` | Recursively pick a file, then navigate to its containing directory. |
 | `l`, `sl`, `ls-one-page` | Detailed newest-first grid, including hidden entries, within 70% of the terminal height. |
