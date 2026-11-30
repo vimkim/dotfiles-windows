@@ -1,4 +1,14 @@
-{
+{{/* chezmoi:modify-template */}}
+{{- $raw := .chezmoi.stdin -}}
+{{- $existing := dict -}}
+{{- if ne (trim $raw) "" -}}
+{{-   $decoded := fromJson (trimPrefix "\ufeff" $raw) -}}
+{{-   if not (kindIs "map" $decoded) -}}
+{{-     fail "modify_settings.json: expected JSON object at top level" -}}
+{{-   end -}}
+{{-   $existing = $decoded -}}
+{{- end -}}
+{{- $shared := fromJson `{
   "autoUpdatesChannel": "latest",
   "permissions": {
     "allow": [
@@ -109,4 +119,10 @@
   },
   "promptSuggestionEnabled": false,
   "skipAutoPermissionPrompt": true
-}
+}` -}}
+{{- $merged := mergeOverwrite (deepCopy $existing) $shared -}}
+{{- if and (ne (trim $raw) "") (eq (toJson $existing) (toJson $merged)) -}}
+{{-   $raw -}}
+{{- else -}}
+{{-   toPrettyJson $merged }}
+{{- end -}}

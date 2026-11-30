@@ -1,0 +1,28 @@
+{{/* chezmoi:modify-template */}}
+{{- $raw := .chezmoi.stdin -}}
+{{- $existing := dict -}}
+{{- if ne (trim $raw) "" -}}
+{{-   $decoded := fromToml (trimPrefix "\ufeff" $raw) -}}
+{{-   if not (kindIs "map" $decoded) -}}
+{{-     fail "modify_config.toml: expected TOML table at top level" -}}
+{{-   end -}}
+{{-   $existing = $decoded -}}
+{{- end -}}
+{{- $shared := dict
+      "approval_policy" "never"
+      "model" "gpt-6.1-sol"
+      "model_reasoning_effort" "xhigh"
+      "sandbox_mode" "danger-full-access"
+      "desktop" (dict "followUpQueueMode" "steer")
+      "features" (dict "hooks" true)
+      "tui" (dict
+        "screen_reader_detection_done" true
+        "status_line" (list "context-remaining" "five-hour-limit" "weekly-limit" "model-with-reasoning")
+      )
+      "windows" (dict "sandbox" "unelevated") -}}
+{{- $merged := mergeOverwrite (deepCopy $existing) $shared -}}
+{{- if and (ne (trim $raw) "") (eq (toJson $existing) (toJson $merged)) -}}
+{{-   $raw -}}
+{{- else -}}
+{{-   toToml $merged }}
+{{- end -}}

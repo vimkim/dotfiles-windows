@@ -8,7 +8,7 @@ __pycache__/
 
 # Only the Codex configuration and global guidance belong in source control.
 dot_codex/*
-!dot_codex/config.toml
+!dot_codex/modify_config.toml
 !dot_codex/AGENTS.md
 
 # Runtime state must never become source configuration.

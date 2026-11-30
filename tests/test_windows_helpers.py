@@ -366,6 +366,7 @@ class WindowsHelperTests(unittest.TestCase):
         defaults = settings["profiles"]["defaults"]
         self.assertEqual(defaults["colorScheme"], "Ghostty Default")
         self.assertNotIn("background", defaults)
+        self.assertTrue(defaults["font"]["face"].startswith("Maple Mono NF, Jetendard"))
         schemes = {scheme["name"]: scheme for scheme in settings["schemes"]}
         self.assertIn("Ghostty Default", schemes)
         self.assertEqual(
