@@ -1,5 +1,6 @@
 """Native Windows checks with real fd, fzf, eza, Just, Git, Nu, and PowerShell."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -292,15 +293,26 @@ class WindowsHelperTests(unittest.TestCase):
         result = self.aliases('cz ZoxideTarget; print $env.PWD', extra={"FZF_DEFAULT_OPTS": "--filter=ZoxideTarget"})
         self.assertEqual(self.success(result).splitlines()[-1], str(target))
 
+    def run_ps(self, shell, code, *, profile=None, extra=None, stdin=None):
+        ps_home = self.root / f"ps_home_{shell}"
+        ps_home.mkdir(parents=True, exist_ok=True)
+        env_extra = {"HOME": str(ps_home), "USERPROFILE": str(ps_home), "TERM": "dumb", **(extra or {})}
+        script_profile = profile or (REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1")
+        escaped_profile = str(script_profile).replace("'", "''")
+        full_code = f". '{escaped_profile}'\n{code}"
+        encoded = base64.b64encode(full_code.encode("utf-16-le")).decode("ascii")
+        return self.run_command([shell, "-NoProfile", "-EncodedCommand", encoded], extra=env_extra, stdin=stdin)
+
     def test_powershell_c_cv_and_picker_cancel(self):
-        target = self.directory("PowerShellTarget", 100)
-        profile = REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
-        for command in ["c", "cv", "cl"]:
-            code = f". '{profile}'; {command} '{target}'; (Get-Location).Path"
-            self.assertEqual(self.success(self.run_command(["pwsh", "-NoProfile", "-Command", code])).splitlines()[-1], str(target))
-        code = f". '{profile}'; c; (Get-Location).Path"
-        result = self.run_command(["pwsh", "-NoProfile", "-Command", code], extra={"FZF_DEFAULT_OPTS": "--filter=ABSENT"})
-        self.assertEqual(self.success(result).splitlines()[-1], str(self.data))
+        target = self.directory("PowerShellTarget 한글", 100)
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                for command in ["c", "cv", "cl"]:
+                    code = f"{command} '{target}'; (Get-Location).Path"
+                    self.assertEqual(self.success(self.run_ps(shell, code)).splitlines()[-1], str(target))
+                code = "c; (Get-Location).Path"
+                result = self.run_ps(shell, code, extra={"FZF_DEFAULT_OPTS": "--filter=ABSENT"})
+                self.assertEqual(self.success(result).splitlines()[-1], str(self.data))
 
     def test_fresh_nushell_starts_without_optional_tools(self):
         task_home = self.root / "fresh home"
@@ -343,22 +355,263 @@ class WindowsHelperTests(unittest.TestCase):
 
     def test_powershell_ai_cx_bypass_and_cxx(self):
         self.install_agent_mocks()
-        profile = REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
-        self.assertEqual(
-            json.loads(self.success(self.run_command(["pwsh", "-NoProfile", "-Command", f". '{profile}'; ai --resume 'hello world'"]))),
-            ["--dangerously-skip-permissions", "--resume", "hello world"],
-        )
-        self.assertEqual(
-            json.loads(self.success(self.run_command(["pwsh", "-NoProfile", "-Command", f". '{profile}'; cx exec 'check status'"]))),
-            ["--dangerously-bypass-approvals-and-sandbox", "exec", "check status"],
-        )
-        nested = self.data / "sub/DeepTarget"
+        nested = self.data / "sub/DeepTarget 한글"
         nested.mkdir(parents=True)
-        result = self.run_command(
-            ["pwsh", "-NoProfile", "-Command", f". '{profile}'; cxx; (Get-Location).Path"],
-            extra={"FZF_DEFAULT_OPTS": "--filter=DeepTarget"},
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                self.assertEqual(
+                    json.loads(self.success(self.run_ps(shell, "ai --resume 'hello world'"))),
+                    ["--dangerously-skip-permissions", "--resume", "hello world"],
+                )
+                self.assertEqual(
+                    json.loads(self.success(self.run_ps(shell, "cx exec 'check status'"))),
+                    ["--dangerously-bypass-approvals-and-sandbox", "exec", "check status"],
+                )
+                result = self.run_ps(
+                    shell,
+                    "cxx; (Get-Location).Path",
+                    extra={"FZF_DEFAULT_OPTS": "--filter=DeepTarget"},
+                )
+                self.assertEqual(self.success(result).splitlines()[-1], str(nested))
+
+    def test_powershell_dir_history_ch_vh_chf_chp_chd(self):
+        dir_a = self.directory("한글 dirA", 100)
+        dir_b = self.directory("dir UniqueB", 200)
+        dir_c = self.directory("stale dirC", 300)
+        dir_bare = self.directory("bare_cd_dir", 400)
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                ps_home = self.root / f"hist_home_{shell}"
+                extra = {"HOME": str(ps_home), "USERPROFILE": str(ps_home)}
+                self.success(self.run_ps(shell, f"cl '{dir_a}'; cl '{dir_b}'; cl '{dir_c}'", extra=extra))
+                dirlog = ps_home / ".local/share/nu/dirlog.json"
+                raw = dirlog.read_bytes()
+                self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+                entries = json.loads(raw.decode("utf-8"))
+                self.assertEqual(entries[:3], [str(dir_c), str(dir_b), str(dir_a)])
+
+                bare_cmd = f"Set-Location -LiteralPath '{dir_bare}'"
+                if shell == "powershell":
+                    bare_cmd += "; $null = prompt"
+                self.success(self.run_ps(shell, bare_cmd, extra=extra))
+                self.assertEqual(json.loads(dirlog.read_text(encoding="utf-8"))[0], str(dir_bare))
+
+                nu_loaded = json.loads(self.success(self.run_command([
+                    NU, "--no-config-file", "-c", f"open {json.dumps(str(dirlog), ensure_ascii=False)} | to json"
+                ])))
+                self.assertEqual(nu_loaded[:4], [str(dir_bare), str(dir_c), str(dir_b), str(dir_a)])
+
+                vh_out = self.success(self.run_ps(shell, "vh", extra=extra))
+                self.assertIn(str(dir_a), vh_out)
+
+                jumped = self.success(self.run_ps(
+                    shell,
+                    "ch; (Get-Location).Path",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dirA"},
+                )).splitlines()[-1]
+                self.assertEqual(jumped, str(dir_a))
+
+                shutil.rmtree(dir_c)
+                stale_msg = self.success(self.run_ps(
+                    shell,
+                    "ch",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dirC"},
+                ))
+                self.assertIn("Removed missing path from history:", stale_msg)
+                self.assertNotIn(str(dir_c), json.loads(dirlog.read_text(encoding="utf-8")))
+
+                self.success(self.run_ps(
+                    shell,
+                    "chf",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=UniqueB"},
+                ))
+                self.assertNotIn(str(dir_b), json.loads(dirlog.read_text(encoding="utf-8")))
+
+                missing = self.data / "missing_entry"
+                data = json.loads(dirlog.read_text(encoding="utf-8"))
+                dirlog.write_text(json.dumps([str(missing), *data], ensure_ascii=False), encoding="utf-8")
+                prune_out = self.success(self.run_ps(shell, "chp", extra=extra))
+                self.assertIn("Pruned 1 stale path(s).", prune_out)
+                self.assertNotIn(str(missing), json.loads(dirlog.read_text(encoding="utf-8")))
+
+                cancel_out = self.success(self.run_ps(
+                    shell,
+                    "chd",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dirA"},
+                    stdin="n\n",
+                ))
+                self.assertIn("Delete cancelled.", cancel_out)
+                self.assertTrue(dir_a.exists())
+
+                skip_out = self.success(self.run_ps(
+                    shell,
+                    f"Set-Location -LiteralPath '{dir_a}'; chd",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dirA"},
+                    stdin="y\n",
+                ))
+                self.assertIn("Skipping protected/current path:", skip_out)
+                self.assertIn("skipped 1.", skip_out)
+                self.assertTrue(dir_a.exists())
+                dir_c.mkdir(exist_ok=True)
+
+    def test_powershell_bookmarks_and_nushell_interop(self):
+        dir_a = self.directory("북마크 한글", 100)
+        dir_b = self.directory("nu-bookmark", 200)
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                ps_home = self.root / f"bm_home_{shell}"
+                extra = {"HOME": str(ps_home), "USERPROFILE": str(ps_home)}
+                add_out = self.success(self.run_ps(
+                    shell,
+                    f"Set-Location -LiteralPath '{dir_a}'; ba '한글 이름'",
+                    extra=extra,
+                ))
+                self.assertIn("Bookmarked: 한글 이름 ->", add_out)
+
+                bm_file = ps_home / ".bookmarks.nuon"
+                self.assertFalse(bm_file.read_bytes().startswith(b"\xef\xbb\xbf"))
+                nu_loaded = json.loads(self.success(self.run_command([
+                    NU, "--no-config-file", "-c", f"open {json.dumps(str(bm_file), ensure_ascii=False)} | to json"
+                ])))
+                self.assertEqual(nu_loaded, [{"name": "한글 이름", "path": str(dir_a)}])
+
+                bl_out = self.success(self.run_ps(shell, "bl | Out-String", extra=extra))
+                self.assertIn("한글 이름", bl_out)
+                self.assertIn(str(dir_a), bl_out)
+
+                jumped = self.success(self.run_ps(
+                    shell,
+                    "bm; (Get-Location).Path",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=한글"},
+                )).splitlines()[-1]
+                self.assertEqual(jumped, str(dir_a))
+
+                del_out = self.success(self.run_ps(
+                    shell,
+                    "bd",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=한글"},
+                ))
+                self.assertIn("Deleted 1 bookmark(s).", del_out)
+
+                self.success(self.run_command([
+                    NU, "--no-config-file", "-c",
+                    f"[{{name: 'nu-bm', path: {json.dumps(str(dir_b), ensure_ascii=False)}}}] | to nuon | save --force {json.dumps(str(bm_file), ensure_ascii=False)}",
+                ]))
+                nu_bm_out = self.success(self.run_ps(
+                    shell,
+                    "bm; (Get-Location).Path",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=nu-bm"},
+                )).splitlines()[-1]
+                self.assertEqual(nu_bm_out, str(dir_b))
+
+    def test_powershell_alias_collision_overrides(self):
+        self.git_repository()
+        nested = self.data / "sub"
+        nested.mkdir()
+        built_in_defs = {
+            "Get-Location", "Get-Command", "Get-ItemProperty", "Get-Process",
+            "Get-History", "Invoke-Item", "New-Item", "Set-Location",
+        }
+        check = "; ".join(
+            f"$c = Get-Command {name}; $d = ($c.Definition -replace '[\\r\\n]+', ' ').Trim(); Write-Output ('{name}:' + $c.CommandType + ':' + $d)"
+            for name in ("gl", "gcm", "gp", "gps", "h", "ii", "ni", "sl")
         )
-        self.assertEqual(self.success(result).splitlines()[-1], str(nested))
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                out = self.success(self.run_ps(shell, check))
+                for line in out.splitlines():
+                    _, cmd_type, definition = line.split(":", 2)
+                    self.assertNotIn(definition.strip(), built_in_defs, line)
+                    if line.startswith("sl:"):
+                        self.assertEqual(cmd_type, "Alias")
+                        self.assertEqual(definition.strip(), "Invoke-List")
+                    else:
+                        self.assertEqual(cmd_type, "Function")
+
+                parent = self.success(self.run_ps(
+                    shell,
+                    f"Set-Location -LiteralPath '{nested}'; h; (Get-Location).Path",
+                )).splitlines()[-1]
+                self.assertEqual(parent, str(self.data))
+
+                root = self.success(self.run_ps(
+                    shell,
+                    f"Set-Location -LiteralPath '{nested}'; gr; (Get-Location).Path",
+                )).splitlines()[-1]
+                self.assertEqual(root, str(self.data))
+
+    def test_powershell_nu_parity_aliases_and_helpers(self):
+        self.git_repository()
+        self.justfile()
+        nested_just = self.data / ".just"
+        nested_just.mkdir()
+        shutil.copyfile(self.data / "justfile", nested_just / "justfile")
+        proj = self.directory("ProjectTarget", 100)
+        (self.data / "only_file.txt").write_text("hello", encoding="utf-8")
+        mock_help = self.mock_bin / "mockhelp.cmd"
+        mock_help.write_text("@echo off\necho MOCK_HELP_LINE\n", encoding="utf-8")
+
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                mc_path = self.success(self.run_ps(shell, f"mc 'mc_dir_{shell}'; (Get-Location).Path")).splitlines()[-1]
+                self.assertEqual(mc_path, str(self.data / f"mc_dir_{shell}"))
+
+                fp_path = self.success(self.run_ps(
+                    shell,
+                    "fp; (Get-Location).Path",
+                    extra={"FIND_PROJECT_ROOTS": str(self.data), "FZF_DEFAULT_OPTS": "--filter=ProjectTarget"},
+                )).splitlines()[-1]
+                self.assertEqual(fp_path, str(proj))
+
+                self.assertEqual(
+                    self.success(self.run_ps(shell, "n", extra={"FZF_DEFAULT_OPTS": "--filter=test-it"})),
+                    'just "test-it"',
+                )
+                self.assertEqual(
+                    self.success(self.run_ps(shell, "ni", extra={"FZF_DEFAULT_OPTS": "--filter=test-it"})),
+                    'just -f "./.just/justfile" -d . "test-it"',
+                )
+                self.assertIn("TEST_EXECUTED", self.success(self.run_ps(shell, "n test-it")))
+                self.assertEqual(self.success(self.run_ps(shell, "dv -w")), 'nvim -c "DiffviewOpen"')
+                dn_cmd = self.success(self.run_ps(shell, "dn HEAD~1 HEAD"))
+                self.assertIn('git diff "HEAD~1" "HEAD"', dn_cmd)
+                self.assertIn(' | & "', dn_cmd)
+                self.assertNotIn(' | ^"', dn_cmd)
+
+                self.assertIn("MOCK_HELP_LINE", self.success(self.run_ps(shell, "he mockhelp")))
+                self.assertIn("PIPE_HELP_LINE", self.success(self.run_ps(shell, "'PIPE_HELP_LINE' | he")))
+
+                lf_out = self.success(self.run_ps(shell, "lf --color=never --icons=never"))
+                self.assertIn("only_file.txt", lf_out)
+                self.assertNotIn("ProjectTarget", lf_out)
+
+    def test_powershell_fresh_startup_and_ps5_wrapper(self):
+        task_home = self.root / "fresh ps home"
+        ps7_dir = task_home / "Documents/PowerShell"
+        ps5_dir = task_home / "Documents/WindowsPowerShell"
+        ps7_dir.mkdir(parents=True)
+        ps5_dir.mkdir(parents=True)
+        shutil.copyfile(REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1", ps7_dir / "Microsoft.PowerShell_profile.ps1")
+        shutil.copyfile(REPO / "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1", ps5_dir / "Microsoft.PowerShell_profile.ps1")
+
+        sys32 = str(Path(os.environ["WINDIR"]) / "System32")
+        for shell, prof in [("pwsh", ps7_dir / "Microsoft.PowerShell_profile.ps1"),
+                            ("powershell", ps5_dir / "Microsoft.PowerShell_profile.ps1")]:
+            with self.subTest(shell=shell):
+                shell_dir = str(Path(shutil.which(shell)).parent)
+                extra = {
+                    "USERPROFILE": str(task_home),
+                    "HOME": str(task_home),
+                    "APPDATA": str(task_home / "AppData/Roaming"),
+                    "LOCALAPPDATA": str(task_home / "AppData/Local"),
+                    "PATH": os.pathsep.join([shell_dir, sys32]),
+                }
+                result = self.run_command([
+                    shell, "-NoProfile", "-Command",
+                    f". '{prof}'; Write-Output ('STARTUP_OK:' + (Get-Command gl).CommandType + ':' + (Get-Command sl).Definition)"
+                ], extra=extra)
+                self.assertEqual(self.success(result), "STARTUP_OK:Function:Invoke-List")
+                self.assertEqual(result.stderr, "")
 
     def test_windows_terminal_ghostty_theme(self):
         settings_path = REPO / "AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
