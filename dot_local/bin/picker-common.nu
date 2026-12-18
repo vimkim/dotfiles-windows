@@ -31,15 +31,20 @@ export def pick-record [records: list<record>, query: string = "", prompt: strin
     "--delimiter" (char tab) "--with-nth=2.." "--accept-nth=1" "--query" $query "--prompt" $prompt
     "--with-shell=" "--preview" $preview "--preview-window=right:60%,wrap" "--bind=ctrl-/:toggle-preview"]
   let args = if $name_only { $args | append "--nth=1" } else { $args }
+  # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
   let result = try {
-    with-env {SHELL: cmd.exe} { $rows | ^fzf ...$args | complete }
+    let stdout = (with-env {SHELL: cmd.exe} { $rows | ^fzf ...$args })
+    { exit_code: 0, stdout: $stdout, err_msg: "" }
   } catch {|error|
-    rm --force --permanent $temporary
-    error make {msg: $error.msg}
+    { exit_code: $env.LAST_EXIT_CODE, stdout: "", err_msg: $error.msg }
   }
   rm --force --permanent $temporary
   if $result.exit_code in [1 130] { return null }
-  if $result.exit_code != 0 { error make {msg: ($result.stderr | str trim)} }
+  if $result.exit_code != 0 {
+    let msg = if ($result.err_msg | str trim | is-not-empty) { $result.err_msg } else { $"fzf exited with status ($result.exit_code)" }
+    error make {msg: $msg}
+  }
+  if ($result.err_msg | str trim | is-not-empty) { error make {msg: $result.err_msg} }
   let index = ($result.stdout | str trim | into int)
   if $index < 0 or $index >= ($records | length) { error make {msg: "fzf returned an invalid selection."} }
   $records | get $index

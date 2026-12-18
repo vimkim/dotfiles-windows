@@ -78,18 +78,18 @@ def _zellij-pick-layout [] {
     return null
   }
 
-  let result = (
-    $layouts
-    | str join (char nl)
-    | ^fzf --height 60% --reverse --header "Select layout for new Zellij session"
-    | complete
+  # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
+  let chosen = (
+    try {
+      $layouts
+      | str join (char nl)
+      | ^fzf --height 60% --reverse --header "Select layout for new Zellij session"
+    } catch {
+      ""
+    }
+    | str trim
   )
 
-  if $result.exit_code != 0 {
-    return null
-  }
-
-  let chosen = ($result.stdout | str trim)
   if ($chosen | is-empty) { null } else { $chosen }
 }
 
@@ -124,19 +124,24 @@ def za [layout?: string] {
   }
 
   if ($sessions | is-not-empty) {
+    # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
     let selected = (
-      $sessions
-      | str join (char nl)
-      | ^fzf --height 60% --reverse --header "Attach to Zellij session"
-      | complete
+      try {
+        $sessions
+        | str join (char nl)
+        | ^fzf --height 60% --reverse --header "Attach to Zellij session"
+      } catch {
+        ""
+      }
+      | str trim
     )
 
-    if $selected.exit_code != 0 or ($selected.stdout | str trim | is-empty) {
+    if ($selected | is-empty) {
       print "No session selected."
       return
     }
 
-    zellij attach ($selected.stdout | str trim)
+    zellij attach $selected
     return
   }
 

@@ -41,16 +41,17 @@ def _dir_history_pick [
   mut args = ["--height" "60%" "--reverse" "--ansi" "--header" $header]
   if $multi { $args = ($args | append "--multi") }
 
-  let result = (
+  # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
+  let output = try {
     $dirs
       | each {|line| $"(ansi blue)($line)(ansi reset)" }
       | str join (char nl)
       | ^fzf ...$args
-      | complete
-  )
-  if $result.exit_code != 0 { return [] }
+  } catch {
+    return []
+  }
 
-  $result.stdout
+  $output
     | str trim
     | lines
     | each {|line| $line | ansi strip | str trim }

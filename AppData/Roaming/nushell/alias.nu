@@ -9,16 +9,28 @@ const helper_bin = ($nu.home-dir | path join ".local" "bin")
 # JSON keeps selected paths separate from display metadata and shell syntax.
 def _helper_pick [script: string, args: list<string>] {
   if (which python | is-empty) { error make {msg: "This picker requires Python 3."} }
-  let result = (do { ^python -X utf8 ($helper_bin | path join $script) ...$args } | complete)
+  # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
+  let result = try {
+    let stdout = (^python -X utf8 ($helper_bin | path join $script) ...$args)
+    { exit_code: 0, stdout: $stdout }
+  } catch {
+    { exit_code: $env.LAST_EXIT_CODE, stdout: "" }
+  }
   if $result.exit_code in [1 130] { return null }
-  if $result.exit_code != 0 { error make {msg: ($result.stderr | str trim)} }
+  if $result.exit_code != 0 { error make {msg: $"($script) exited with status ($result.exit_code)"} }
   if ($result.stdout | str trim | is-empty) { return null }
   $result.stdout | from json
 }
 
 def _helper_command [script: string, args: list<string>] {
-  let result = (do { ^nu --no-config-file ($helper_bin | path join $script) ...$args } | complete)
-  if $result.exit_code != 0 { error make {msg: ($result.stderr | str trim)} }
+  # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
+  let result = try {
+    let stdout = (^nu --no-config-file ($helper_bin | path join $script) ...$args)
+    { exit_code: 0, stdout: $stdout }
+  } catch {
+    { exit_code: $env.LAST_EXIT_CODE, stdout: "" }
+  }
+  if $result.exit_code != 0 { error make {msg: $"($script) exited with status ($result.exit_code)"} }
   $result.stdout | str trim
 }
 
@@ -182,8 +194,9 @@ alias co = claude
 alias cx = codex --dangerously-bypass-approvals-and-sandbox
 def --env cxx [query: string = ""] {
   if (which fd | is-empty) or (which fzf | is-empty) { error make {msg: "cxx requires fd and fzf."} }
-  let selected = (do { ^fd -H -I -t d --exclude .git | ^fzf --height=60% --reverse --query=$query } | complete)
-  if $selected.exit_code == 0 and ($selected.stdout | str trim | is-not-empty) { cl ($selected.stdout | str trim) }
+  # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
+  let selected = (try { ^fd -H -I -t d --exclude .git | ^fzf --height=60% --reverse --query=$query } catch { "" } | str trim)
+  if ($selected | is-not-empty) { cl $selected }
 }
 alias activate = overlay use .venv/Scripts/activate.nu
 alias dea = deactivate

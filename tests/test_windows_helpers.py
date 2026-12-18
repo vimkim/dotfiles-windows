@@ -841,6 +841,135 @@ class WindowsHelperTests(unittest.TestCase):
             settings["newTabMenu"],
         )
 
+    def test_nushell_fzf_pickers_preserve_stderr_for_windows_height(self):
+        target_dir = self.directory("target_dir", 200)
+        target_file = self.file("target_file.txt", modified=300)
+        self.justfile()
+
+        probe_file = self.root / "fzf-stderr-type.txt"
+        mock_fzf_py = self.mock_bin / "mock_fzf.py"
+        mock_fzf_py.write_text(
+            "import ctypes, os, pathlib, sys\n"
+            "k32 = ctypes.windll.kernel32\n"
+            "ft = k32.GetFileType(k32.GetStdHandle(-12))\n"
+            "pathlib.Path(os.environ['MOCK_FZF_PROBE']).write_text(str(ft), encoding='utf-8')\n"
+            "data = sys.stdin.buffer.read()\n"
+            "code = int(os.environ.get('MOCK_FZF_EXIT', '0'))\n"
+            "if code != 0:\n"
+            "    sys.exit(code)\n"
+            "args = sys.argv[1:]\n"
+            "sep = b'\\0' if '--print0' in args else b'\\n'\n"
+            "if '--accept-nth=1' in args:\n"
+            "    sys.stdout.buffer.write(b'0' + sep)\n"
+            "else:\n"
+            "    items = data.split(b'\\0') if '--read0' in args else data.splitlines()\n"
+            "    first = next((item for item in items if item.strip()), b'')\n"
+            "    sys.stdout.buffer.write(first + sep)\n",
+            encoding="utf-8",
+        )
+        (self.mock_bin / "fzf.cmd").write_text(
+            f'@echo off\n"{sys.executable}" -X utf8 "{mock_fzf_py}" %*\n',
+            encoding="utf-8",
+        )
+
+        mock_zellij_py = self.mock_bin / "mock_zellij.py"
+        mock_zellij_py.write_text(
+            "import sys\n"
+            "if sys.argv[1:] == ['list-sessions', '--short']:\n"
+            "    print('main-session')\n",
+            encoding="utf-8",
+        )
+        (self.mock_bin / "zellij.cmd").write_text(
+            f'@echo off\n"{sys.executable}" -X utf8 "{mock_zellij_py}" %*\n',
+            encoding="utf-8",
+        )
+
+        nu_home = self.root / "nu_home"
+        dirlog = nu_home / ".local/share/nu/dirlog.json"
+        dirlog.parent.mkdir(parents=True)
+        dirlog.write_text(json.dumps([str(target_dir)], ensure_ascii=False), encoding="utf-8")
+
+        appdata = self.root / "appdata"
+        layout_dir = appdata / "zellij/config/layouts"
+        layout_dir.mkdir(parents=True)
+        (layout_dir / "dev.kdl").write_text("layout {}\n", encoding="utf-8")
+
+        alias_source = (REPO / "AppData/Roaming/nushell/alias.nu").read_text(encoding="utf-8")
+        alias_source = alias_source.replace(
+            'const helper_bin = ($nu.home-dir | path join ".local" "bin")',
+            "const helper_bin = " + json.dumps(str(BIN), ensure_ascii=False),
+        )
+        alias_file = self.root / "alias_height.nu"
+        alias_file.write_text(alias_source, encoding="utf-8")
+        dir_history_file = REPO / "AppData/Roaming/nushell/dir-history.nu"
+        zellij_file = REPO / "AppData/Roaming/nushell/zellij.nu"
+
+        def run_with_disk_stderr(expr, extra=None):
+            env = {
+                **self.env,
+                "HOME": str(nu_home),
+                "USERPROFILE": str(nu_home),
+                "APPDATA": str(appdata),
+                "MOCK_FZF_PROBE": str(probe_file),
+                **(extra or {}),
+            }
+            env.pop("ZELLIJ", None)
+            nu_exe = shutil.which(NU, path=env["PATH"]) or NU
+            probe_file.unlink(missing_ok=True)
+            with tempfile.TemporaryFile("w+b") as err_stream:
+                proc = subprocess.run(
+                    [nu_exe, "--no-config-file", "-c", expr],
+                    cwd=self.data,
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=err_stream,
+                    encoding="utf-8",
+                    timeout=15,
+                )
+                err_stream.seek(0)
+                stderr_text = err_stream.read().decode("utf-8", errors="replace")
+            return proc, stderr_text
+
+        src_alias = f"source {json.dumps(str(alias_file), ensure_ascii=False)}; "
+        src_hist = f"source {json.dumps(str(dir_history_file), ensure_ascii=False)}; "
+        src_zellij = f"source {json.dumps(str(zellij_file), ensure_ascii=False)}; "
+
+        cases = [
+            ("ch", src_hist + "ch; print $env.PWD", str(target_dir)),
+            ("c", src_alias + "c; print $env.PWD", str(self.root)),
+            ("cf", src_alias + "cf; print $env.PWD", str(target_file.parent)),
+            ("n", src_alias + "n", 'just "build"'),
+            ("cxx", src_alias + "cxx; print $env.PWD", str(target_dir)),
+            ("_zellij-pick-layout", src_zellij + "print (_zellij-pick-layout)", "dev"),
+            ("za", src_zellij + "za", None),
+        ]
+        for label, expr, expected_tail in cases:
+            with self.subTest(case=label):
+                proc, stderr_text = run_with_disk_stderr(expr)
+                self.assertEqual(proc.returncode, 0, stderr_text)
+                self.assertTrue(probe_file.exists(), f"{label} did not invoke fzf")
+                self.assertEqual(probe_file.read_text(encoding="utf-8").strip(), "1", f"{label} piped fzf stderr")
+                if expected_tail is not None:
+                    self.assertEqual(proc.stdout.strip().splitlines()[-1], expected_tail)
+
+        picker_tmp = self.root / "picker_tmp"
+        picker_tmp.mkdir()
+        cancel_cases = [
+            ("ch", src_hist + "ch; print $env.PWD", str(self.data)),
+            ("cxx", src_alias + "cxx; print $env.PWD", str(self.data)),
+            ("c", src_alias + "c; print $env.PWD", str(self.data)),
+            ("n", src_alias + "n", None),
+        ]
+        for label, expr, expected_pwd in cancel_cases:
+            with self.subTest(cancel=label):
+                extra = {"MOCK_FZF_EXIT": "130", "TEMP": str(picker_tmp), "TMP": str(picker_tmp)}
+                proc, stderr_text = run_with_disk_stderr(expr, extra=extra)
+                self.assertEqual(proc.returncode, 0, stderr_text)
+                self.assertEqual(probe_file.read_text(encoding="utf-8").strip(), "1")
+                if expected_pwd is not None:
+                    self.assertEqual(proc.stdout.strip().splitlines()[-1], expected_pwd)
+        self.assertEqual(list(picker_tmp.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
