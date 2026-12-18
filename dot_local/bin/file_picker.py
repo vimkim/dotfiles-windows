@@ -13,7 +13,7 @@ import tempfile
 from dir_picker import display_size, display_text
 
 
-def file_choices(root, max_depth=None, hidden=True, no_ignore=False):
+def file_choices(root, max_depth=None, hidden=True, no_ignore=False, no_ignore_vcs=False):
     fd = shutil.which("fd")
     if not fd:
         raise RuntimeError("fd is required")
@@ -25,6 +25,8 @@ def file_choices(root, max_depth=None, hidden=True, no_ignore=False):
         args.append("--hidden")
     if no_ignore:
         args.append("--no-ignore")
+    elif no_ignore_vcs:
+        args.append("--no-ignore-vcs")
     result = subprocess.run([*args, ".", str(root)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode:
         raise RuntimeError(result.stderr.decode("utf-8", errors="replace").strip())
@@ -56,31 +58,43 @@ def preview(index_file, index):
     return 0
 
 
-def pick_file(choices, query=""):
+def relative_display_path(path, root):
+    try:
+        rel = os.path.relpath(path, root)
+    except ValueError:
+        rel = str(path)
+    return rel.replace("\\", "/")
+
+
+def candidate_row(index, path, stat, root=None):
+    modified = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
+    shown = relative_display_path(path, root) if root is not None else Path(path).as_posix()
+    return f"{index}\t{display_size(stat.st_size):>8}  {modified}\t{display_text(shown)}"
+
+
+def pick_file(choices, query="", root=None):
     fzf = shutil.which("fzf")
     if not fzf:
         raise RuntimeError("fzf is required")
     if not choices:
         return 1, None
-    rows = []
-    for index, (path, stat) in enumerate(choices):
-        modified = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
-        rows.append(f"{index}\t{display_size(stat.st_size):>8}  {modified}  {display_text(path)}")
+    rows = [candidate_row(index, path, stat, root=root) for index, (path, stat) in enumerate(choices)]
     descriptor, index_file = tempfile.mkstemp(prefix="file-picker-", suffix=".json")
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump([path for path, _stat in choices], stream)
         # Only a generated numeric index enters the shell; file paths stay in JSON.
-        preview_command = subprocess.list2cmdline(
-            [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "--preview", index_file, "{1}"]
-        )
+        # fzf uses Windows CMD quoting only when SHELL=cmd.exe and --with-shell is cleared.
+        preview_command = f'"{sys.executable}" -X utf8 "{Path(__file__).resolve()}" --preview "{index_file}" {{1}}'
         result = subprocess.run(
             [fzf, "--read0", "--print0", "--no-multi", "--no-print-query", "--no-expect",
-             "--ansi", "--delimiter=\t", "--with-nth=2..", "--accept-nth=1", "--no-sort",
+             "--ansi", "--delimiter=\t", "--with-nth=2..", "--nth=2", "--accept-nth=1",
+             "--tabstop=2", "--no-sort",
              "--height=60%", "--reverse", "--query=" + query,
-             "--with-shell=" + os.environ.get("COMSPEC", "cmd.exe") + " /d /c",
+             "--with-shell=",
              "--preview=" + preview_command, "--preview-window=right:60%,wrap"],
             input=b"".join(row.encode("utf-8") + b"\0" for row in rows), stdout=subprocess.PIPE,
+            env={**os.environ, "SHELL": "cmd.exe"},
         )
         if result.returncode:
             return result.returncode, None
@@ -100,6 +114,7 @@ def main():
     parser.add_argument("--query", default="")
     parser.add_argument("--max-depth", type=int)
     parser.add_argument("--no-ignore", action="store_true")
+    parser.add_argument("--no-ignore-vcs", action="store_true")
     parser.add_argument("--no-hidden", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--list", action="store_true", help="list ordered paths without opening fzf")
@@ -107,12 +122,12 @@ def main():
     if args.max_depth is not None and args.max_depth < 1:
         parser.error("max-depth must be positive")
     root = Path(os.path.abspath(os.path.expanduser(args.directory)))
-    choices = file_choices(root, args.max_depth, not args.no_hidden, args.no_ignore)
+    choices = file_choices(root, args.max_depth, not args.no_hidden, args.no_ignore, args.no_ignore_vcs)
     if args.list:
         paths = [path for path, _stat in choices]
         print(json.dumps(paths) if args.json else "\n".join(paths))
         return 0
-    status, selected = pick_file(choices, args.query)
+    status, selected = pick_file(choices, args.query, root=root)
     if status:
         return status
     print(json.dumps(selected) if args.json else selected)

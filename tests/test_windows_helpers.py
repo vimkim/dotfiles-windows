@@ -1,6 +1,7 @@
 """Native Windows checks with real fd, fzf, eza, Just, Git, Nu, and PowerShell."""
 
 import base64
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -166,6 +167,173 @@ class WindowsHelperTests(unittest.TestCase):
         index = self.root / "preview.json"
         index.write_text(json.dumps([str(path)]), encoding="utf-8")
         self.assertIn("Readable content", self.success(self.python("file_picker.py", "--preview", index, "0")))
+
+    def test_file_picker_relative_display_and_fzf_preview(self):
+        if str(BIN) not in sys.path:
+            sys.path.insert(0, str(BIN))
+        import file_picker
+
+        env_file = self.file(".env")
+        nested = self.data / "nested"
+        nested.mkdir()
+        deep = nested / "deep.txt"
+        deep.write_text("Readable preview content\n", encoding="utf-8")
+        target = self.file("Target space & 한글.txt")
+
+        env_row = file_picker.candidate_row(0, str(env_file), env_file.stat(), root=self.data)
+        deep_row = file_picker.candidate_row(1, str(deep), deep.stat(), root=self.data)
+        self.assertTrue(env_row.endswith("\t.env"))
+        self.assertTrue(deep_row.endswith("\tnested/deep.txt"))
+        self.assertNotIn(str(self.data), env_row)
+        self.assertNotIn("\\\\", deep_row)
+
+        miss = self.python("file_picker.py", "--json", extra={"FZF_DEFAULT_OPTS": "--filter=helpers"})
+        self.assertEqual(miss.returncode, 1)
+        self.assertEqual(miss.stdout, "")
+        hit = self.python("file_picker.py", "--json", extra={"FZF_DEFAULT_OPTS": "--filter=Target"})
+        self.assertEqual(json.loads(self.success(hit)), str(target))
+
+        preview_output = self.root / "file-preview.txt"
+        fzf = shutil.which("fzf")
+        probe = self.mock_bin / "fzf_file_probe.py"
+        probe.write_text(
+            "import subprocess, sys\n"
+            "args = sys.argv[1:]\n"
+            "preview = next(arg.split('=', 1)[1] for arg in args if arg.startswith('--preview='))\n"
+            f"capture = {str(preview_output)!r}\n"
+            "action = f'focus:execute-silent({preview} > \"{capture}\" 2>&1)+accept'\n"
+            f"result = subprocess.run([{fzf!r}, *args, '--sync', '--query=deep', "
+            "'--preview-window=hidden', '--bind', action], timeout=10)\n"
+            "sys.exit(result.returncode)\n",
+            encoding="utf-8",
+        )
+        (self.mock_bin / "fzf.cmd").write_text(
+            f'@echo off\n"{sys.executable}" -X utf8 "{probe}" %*\n', encoding="utf-8"
+        )
+        selected = self.python("file_picker.py", "--json")
+        self.assertEqual(json.loads(self.success(selected)), str(deep))
+        self.assertTrue(preview_output.exists(), "fzf did not run the preview command")
+        output = preview_output.read_text(encoding="utf-8", errors="replace")
+        self.assertIn("Readable preview content", output)
+        self.assertNotIn("is not recognized", output)
+
+    def test_vc_discovers_hidden_gitignored_files_and_respects_flags(self):
+        (self.data / ".git").mkdir()
+        (self.data / ".gitignore").write_text(".env\n.env.*\n", encoding="utf-8")
+        (self.data / ".ignore").write_text(".localenv\n", encoding="utf-8")
+        (self.data / ".fdignore").write_text("fd_ignored/\n", encoding="utf-8")
+        self.file(".env")
+        self.file(".env.local")
+        self.file(".localenv")
+        self.file("normal.txt")
+        winhidden = self.file("winhidden.txt")
+        ctypes.windll.kernel32.SetFileAttributesW(str(winhidden), 0x02)
+        sub = self.data / "sub"
+        sub.mkdir()
+        (sub / ".env").write_text("NESTED=1\n", encoding="utf-8")
+        fd_ignored = self.data / "fd_ignored"
+        fd_ignored.mkdir()
+        (fd_ignored / "deep.txt").write_text("secret\n", encoding="utf-8")
+
+        default_list = json.loads(self.success(self.python("vc.py", "--list", "--json")))
+        for name in (".env", ".env.local", ".localenv", ".gitignore", "winhidden.txt", "normal.txt"):
+            self.assertIn(name, default_list)
+        self.assertNotIn("sub/.env", default_list)
+        self.assertTrue(all(str(self.data) not in entry and "\\\\" not in entry for entry in default_list))
+
+        depth2 = json.loads(self.success(self.python("vc.py", "--list", "--json", "-d", "2")))
+        self.assertIn("sub/.env", depth2)
+        self.assertNotIn("fd_ignored/deep.txt", depth2)
+        self.assertNotIn(".localenv", depth2)
+
+        depth2_all = json.loads(self.success(self.python("vc.py", "--list", "--json", "-d", "2", "--no-ignore")))
+        self.assertIn("fd_ignored/deep.txt", depth2_all)
+        self.assertIn(".localenv", depth2_all)
+
+        respected = json.loads(self.success(self.python("vc.py", "--list", "--json", "--respect-ignore")))
+        self.assertNotIn(".env", respected)
+        self.assertIn("normal.txt", respected)
+
+        no_hidden = json.loads(self.success(self.python("vc.py", "--list", "--json", "--no-hidden")))
+        self.assertNotIn(".env", no_hidden)
+        self.assertNotIn(".gitignore", no_hidden)
+        self.assertIn("normal.txt", no_hidden)
+
+        editor_out = self.root / "vc-no-launch.json"
+        record_editor = self.mock_bin / "record_editor.py"
+        record_editor.write_text(
+            f"import json, pathlib, sys\npathlib.Path({str(editor_out)!r}).write_text(json.dumps(sys.argv[1:]), encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        miss = self.python(
+            "vc.py",
+            extra={
+                "EDITOR": f'"{sys.executable}" -X utf8 "{record_editor}"',
+                "FZF_DEFAULT_OPTS": "--filter=helpers",
+            },
+        )
+        self.assertEqual(miss.returncode, 0, miss.stderr)
+        self.assertFalse(editor_out.exists())
+
+    def test_vc_and_vv_work_in_nu_pwsh_and_windows_powershell(self):
+        (self.data / ".git").mkdir()
+        (self.data / ".gitignore").write_text(".env\n", encoding="utf-8")
+        self.file(".env")
+        self.file("Target space & 한글.txt")
+
+        editor_out = self.root / "editor-args.json"
+        record_editor = self.mock_bin / "record_editor.py"
+        record_editor.write_text(
+            "import json, pathlib, sys\n"
+            f"pathlib.Path({str(editor_out)!r}).write_text("
+            "json.dumps(sys.argv[1:], ensure_ascii=False), encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        editor_env = f'"{sys.executable}" -X utf8 "{record_editor}"'
+
+        # Nu: alias.nu no longer defines vc, so vc.cmd handles it.
+        editor_out.unlink(missing_ok=True)
+        nu_hit = self.aliases("vc", extra={"EDITOR": editor_env, "FZF_DEFAULT_OPTS": "--filter=.env"})
+        self.assertEqual(nu_hit.returncode, 0, nu_hit.stderr)
+        self.assertEqual(json.loads(editor_out.read_text(encoding="utf-8")), [".env"])
+
+        editor_out.unlink(missing_ok=True)
+        nu_cancel = self.aliases("vc", extra={"EDITOR": editor_env, "FZF_DEFAULT_OPTS": "--filter=ABSENT"})
+        self.assertEqual(nu_cancel.returncode, 0, nu_cancel.stderr)
+        self.assertFalse(editor_out.exists())
+
+        profile = REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
+        for shell in ("pwsh", "powershell.exe"):
+            for cmd_name in ("vc", "vv"):
+                with self.subTest(shell=shell, cmd=cmd_name):
+                    editor_out.unlink(missing_ok=True)
+                    code = f". '{profile}'; $env:Path = '{BIN};' + $env:Path; $env:EDITOR = '{editor_env}'; {cmd_name}"
+                    res = self.run_command(
+                        [shell, "-NoProfile", "-Command", code],
+                        extra={"FZF_DEFAULT_OPTS": "--filter=.env"},
+                    )
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertEqual(json.loads(editor_out.read_text(encoding="utf-8")), [".env"])
+
+            with self.subTest(shell=shell, cmd="cancel"):
+                editor_out.unlink(missing_ok=True)
+                code = f". '{profile}'; $env:Path = '{BIN};' + $env:Path; $env:EDITOR = '{editor_env}'; vc"
+                res = self.run_command(
+                    [shell, "-NoProfile", "-Command", code],
+                    extra={"FZF_DEFAULT_OPTS": "--filter=ABSENT"},
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertFalse(editor_out.exists())
+
+        # Windows PowerShell 5.1 with Unicode + spaces + '&' in filename.
+        editor_out.unlink(missing_ok=True)
+        code = f". '{profile}'; $env:Path = '{BIN};' + $env:Path; $env:EDITOR = '{editor_env}'; vc"
+        winps_unicode = self.run_command(
+            ["powershell.exe", "-NoProfile", "-Command", code],
+            extra={"FZF_DEFAULT_OPTS": "--filter=Target"},
+        )
+        self.assertEqual(winps_unicode.returncode, 0, winps_unicode.stderr)
+        self.assertEqual(json.loads(editor_out.read_text(encoding="utf-8")), ["Target space & 한글.txt"])
 
     def test_listing_sort_defaults_reverse_and_extension(self):
         self.file("a.txt", size=1, modified=300)

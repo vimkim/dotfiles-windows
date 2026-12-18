@@ -730,11 +730,6 @@ function Get-PickedFile {
     if ($LASTEXITCODE -eq 0 -and $selection) { $selection | ConvertFrom-Json }
 }
 
-function vc {
-    param([string]$Query = '', [int]$MaxDepth = 1, [switch]$NoIgnore, [switch]$NoHidden)
-    $selected = Get-PickedFile -Query $Query -MaxDepth $MaxDepth -NoIgnore:$NoIgnore -NoHidden:$NoHidden
-    if ($selected) { & $env:EDITOR $selected }
-}
 Set-Alias -Name vv -Value vc
 
 function cf {

@@ -176,7 +176,7 @@ and editor unchanged.
 | `cx [ARGS...]` | Launch Codex in bypass mode (`codex --dangerously-bypass-approvals-and-sandbox`). |
 | `cz QUERY` | Use zoxide's interactive picker. Nu and both PowerShell profiles initialize zoxide when installed. |
 | `cxx QUERY` | Recursively pick a directory in the current tree. |
-| `vc QUERY` | Pick and edit a file; searches one level by default. |
+| `vc`, `vv` | Shared Python file picker (`vc.cmd`/`vc.py`) across Nu, `pwsh`, and `powershell`; shows relative paths, includes hidden/gitignored files such as `.env` by default (`-d 1`), and opens the selection in `EDITOR`. |
 | `cf QUERY` | Recursively pick a file, then navigate to its containing directory. |
 | `l`, `sl`, `ls-one-page` | Detailed newest-first grid, including hidden entries, within 70% of the terminal height. |
 | `ls-full`, `lsf` | Complete newest-first listing, using a grid in terminals, without a pager or height limit. |
@@ -191,9 +191,11 @@ and editor unchanged.
 | `re`, `rerun-on-enter` | Run a command again after Enter; `q` quits. |
 | Nu's `exec-nu` | Restart Nushell with refreshed Machine and User `Path` from the Windows registry. |
 
-In Nu, `cl --query NAME`, `vc --max-depth 3`, and
-`cf --no-ignore --no-hidden` customize pickers. PowerShell uses `-Query`,
-`-MaxDepth`, `-NoIgnore`, and `-NoHidden`. `vc` uses the configured `EDITOR`.
+In Nu, `cl --query NAME` and `cf --no-ignore --no-hidden` customize directory
+and `cf` pickers; PowerShell uses `-Query`, `-MaxDepth`, `-NoIgnore`, and
+`-NoHidden`. `vc` runs directly via `vc.cmd` / `vc.py` in Nu, `pwsh`, and
+Windows PowerShell with `-d`/`--max-depth`, `--no-hidden`, `--no-ignore`, and
+`--respect-ignore`, using the configured `EDITOR` (or `VISUAL`).
 File previews use bat when available, with a bounded plain-text fallback.
 
 The listing preview uses eza and Python 3. The new standalone wrappers and Nu's

@@ -65,14 +65,6 @@ def _file_selection [query: string, max_depth: any, no_ignore: bool, no_hidden: 
   _helper_pick "file_picker.py" $args
 }
 
-def vc [query: string = "", --max-depth: int = 1, --no-ignore, --no-hidden] {
-  let file = (_file_selection $query $max_depth $no_ignore $no_hidden)
-  if $file != null {
-    let editor = ($env.EDITOR? | default "notepad.exe")
-    ^$editor $file
-  }
-}
-
 def --env cf [query: string = "", --max-depth: int, --no-ignore, --no-hidden] {
   let file = (_file_selection $query $max_depth $no_ignore $no_hidden)
   if $file != null { cl ($file | path dirname) }
