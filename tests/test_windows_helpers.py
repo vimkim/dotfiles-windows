@@ -396,6 +396,30 @@ class WindowsHelperTests(unittest.TestCase):
             },
         )
 
+    def test_windows_terminal_stable_ubuntu_profile(self):
+        settings_path = REPO / "AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        self.assertEqual(settings["defaultProfile"], "{854b6d96-6669-4162-af3a-51ae4ab06379}")
+        profiles = {profile["guid"]: profile for profile in settings["profiles"]["list"]}
+        self.assertIn("{854b6d96-6669-4162-af3a-51ae4ab06379}", profiles)
+        ubuntu = profiles["{854b6d96-6669-4162-af3a-51ae4ab06379}"]
+        self.assertEqual(ubuntu["name"], "Ubuntu")
+        self.assertIs(ubuntu["hidden"], False)
+        self.assertEqual(ubuntu["commandline"], r"C:\WINDOWS\system32\wsl.exe -d Ubuntu")
+        self.assertEqual(ubuntu["pathTranslationStyle"], "wsl")
+        self.assertEqual(ubuntu["startingDirectory"], "~")
+        self.assertIs(ubuntu["suppressApplicationTitle"], True)
+        self.assertIs(profiles["{51855cb2-8cce-5362-8f54-464b92b32386}"]["hidden"], True)
+        self.assertIs(profiles["{2c4de342-38b7-51cf-b940-2309a097f518}"]["hidden"], True)
+        self.assertIn(
+            {
+                "icon": None,
+                "profile": "{854b6d96-6669-4162-af3a-51ae4ab06379}",
+                "type": "profile",
+            },
+            settings["newTabMenu"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
