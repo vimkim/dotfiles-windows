@@ -189,6 +189,7 @@ and editor unchanged.
 | Nu's `dv`, `dn` | Pick Git revisions and paste a Diffview or diff-pager command onto the prompt. |
 | `git-diffview`, `git-diffnav` | Run the revision helpers directly; `-p` prints a runnable Nu command. |
 | `re`, `rerun-on-enter` | Run a command again after Enter; `q` quits. |
+| Nu's `exec-nu` | Restart Nushell with refreshed Machine and User `Path` from the Windows registry. |
 
 In Nu, `cl --query NAME`, `vc --max-depth 3`, and
 `cf --no-ignore --no-hidden` customize pickers. PowerShell uses `-Query`,
@@ -212,6 +213,14 @@ Diffview requires Neovim's Diffview plugin. `dv -w` selects uncommitted changes;
 `dv -3 BASE TARGET` uses the merge-base comparison. Revision names resolve to
 commit IDs before becoming editor commands. `dn` uses diffnav when installed,
 otherwise less; `GIT_DIFFNAV_PAGER` overrides the pager executable.
+
+`exec-nu` runs `powershell.exe -NoProfile` to read and expand the current
+Windows registry Machine and User `Path` values before starting a new `nu`
+process, because Windows child processes otherwise inherit the parent shell's
+stale `Path`. Since Windows lacks POSIX `exec(2)`, Nushell's `exec` waits for
+the child shell and exits with its status, so repeating `exec-nu` nests wrapper
+processes. Session-only `Path` additions are reset, and other environment
+variables are not refreshed.
 
 Python 3 is required for the shared pickers and listing presets. fd/fzf support
 the pickers, eza/less support listings, and Just supports recipes. Startup remains

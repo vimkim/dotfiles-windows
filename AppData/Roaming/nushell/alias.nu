@@ -203,8 +203,15 @@ alias fda = fd -H -I
 alias ff = fastfetch
 alias fmake = fzf-make
 alias fm = fzf-make
-# Refresh PATH when replacing Nu on Windows. Unlike Linux, Windows has no
-# exec(2), so a new shell otherwise inherits the current process's stale PATH.
+# Restart Nushell with a refreshed Windows Path from the registry.
+#
+# On Windows, child processes inherit the parent shell's stale Path even after
+# installers update Machine/User registry entries. This launches `powershell.exe
+# -NoProfile` to read and expand the current Machine + User Path values and
+# starts a new `nu` with them. Because Windows has no POSIX exec(2), Nu's `exec`
+# waits for the child shell and exits with its status (repeating `exec-nu` nests
+# wrapper processes). Session-only Path additions are reset; other env vars are
+# not refreshed.
 def exec-nu [] {
   exec powershell.exe -NoProfile -Command '
     $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
