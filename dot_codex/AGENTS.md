@@ -73,30 +73,39 @@ into another shell's deletion or move commands.
    before review; local task commits are authorized. Stage only task files;
    ignore only disposable outputs with narrow `.gitignore` rules. Report the
    checkout, branch, commit, checks, limitations, and unrelated dirt.
-4. Request one approval to rebase onto the current local destination branch and
-   merge locally, with squash as a fallback, unless that integration is already
-   explicitly authorized. Deployment requires an explicit request unless
-   repository guidance already authorizes it as part of merge approval.
-5. After approval, verify the destination checkout is clean and on the expected
+4. For GitHub repositories owned by `vimkim` (configured remote URL matching
+   `github.com/vimkim/` or `github.com:vimkim/`) when the merge destination is
+   `main`, integration into `main` is pre-authorized without requesting
+   approval: proceed directly after step 3 to rebase onto `main`, fast-forward
+   merge (or squash fallback), push `main` to its configured remote, complete
+   repository post-merge steps (including authorized deployment), and clean up
+   the task worktree and branch. For all other repositories or non-`main`
+   destinations, request one approval to rebase onto the current local
+   destination branch and merge locally, with squash as a fallback, unless that
+   integration is already explicitly authorized. Deployment requires an explicit
+   request unless repository guidance already authorizes it as part of
+   authorized integration or merge approval.
+5. After authorization (pre-authorized `vimkim` `main` integration or explicit
+   approval), verify the destination checkout is clean and on the expected
    branch. Rebase the task branch, resolve conflicts, inspect the diff, and run
-   proportionate checks. Ask again only when uncertain about the result or a
-   failure's impact; report understood failures. Merge with
-   `git merge --ff-only <rebased-task-commit>`. If the destination advances,
-   repeat under the same approval.
+   proportionate checks. Ask before proceeding only when uncertain about a
+   conflict, target drift, or a failure's impact; report understood failures.
+   Merge with `git merge --ff-only <rebased-task-commit>`. If the destination
+   advances, repeat under the same authorization.
 6. If rebase and fast-forward are impractical, abort any active rebase and run
    `git merge --squash <task-branch>` in the clean destination checkout on the
    expected branch. Resolve conflicts, inspect the staged diff, run
-   proportionate checks, and commit under the same approval.
+   proportionate checks, and commit under the same authorization.
 7. After every merge, complete repository post-merge steps (including authorized
    deployment). Verify the destination includes the task tip or the squash
    commit preserves all task changes. If the merge destination is `main`, run
-   `git push <remote> main` using its configured remote; merge approval authorizes
-   this push. Pushes to other branches require a separate explicit request.
-   Preserve valuable uncommitted or ignored files. From outside any merged
-   linked task worktree, run
+   `git push <remote> main` using its configured remote; authorized `main`
+   integration or merge approval authorizes this push. Pushes to other branches
+   require a separate explicit request. Preserve valuable uncommitted or ignored
+   files. From outside any merged linked task worktree, run
    `git worktree remove <absolute-task-worktree>`, then safely delete the task
-   branch with `git branch -d <task-branch>`. Close task-owned processes or shells
-   holding Windows file handles if needed; report an obstacle rather than
+   branch with `git branch -d <task-branch>`. Close task-owned processes or
+   shells holding Windows file handles if needed; report an obstacle rather than
    forcing removal. A squash may leave the task branch ineligible for safe
    deletion; preserve and report it if `git branch -d` refuses. Clean up only
    this task's worktree and branch, without force. Finish with a clean

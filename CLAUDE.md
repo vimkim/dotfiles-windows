@@ -14,12 +14,17 @@ and intentional target drift.
    For a new target, verify it is absent or preserve its existing contents before
    adding the source; chezmoi reports unmanaged targets as `not managed`.
 3. Edit only the sources. Run focused application validation, review each target
-   diff, and commit the task changes before requesting local merge approval.
-4. After every approved merge, apply every affected managed file from the merged
-   source checkout: `chezmoi --source <absolute-merged-checkout> apply --
-   <absolute-target>`, separately for each file. Merge approval authorizes this
-   deployment. An explicit deployment request also authorizes exact-target apply
-   from the task checkout; report which checkout was used.
+   diff, and commit the task changes. When integrating into `main` on this
+   `vimkim`-owned repository, proceed automatically without requesting approval
+   per `dot_codex/AGENTS.md` (stopping to ask only if uncertain about a
+   conflict, unexpected target drift, or failure); otherwise request local merge
+   approval.
+4. After every authorized merge, apply every affected managed file from the
+   merged source checkout: `chezmoi --source <absolute-merged-checkout> apply --
+   <absolute-target>`, separately for each file. Authorized integration into
+   `main` (or merge approval) authorizes this deployment. An explicit deployment
+   request also authorizes exact-target apply from the task checkout; report
+   which checkout was used.
 5. Run the affected application's validation again and verify each target with
    `chezmoi --source <absolute-applied-checkout> diff -- <absolute-target>`.
    Inspect `chezmoi --source <absolute-applied-checkout> status`; resolve or report
@@ -30,10 +35,11 @@ and intentional target drift.
 
 Use one absolute file target per command. Never run `chezmoi apply --force`, a
 broad apply, or an apply with directory/glob targets. Repository synchronization
-requires an explicit request and does not authorize a broad apply. An approved
-merge into `main` also authorizes pushing `main` to its configured remote, as
-specified in the global Git workflow. Pushes to other branches require a separate
-explicit request.
+requires an explicit request and does not authorize a broad apply. Authorized
+integration into `main` (including pre-authorized integration on `vimkim`-owned
+GitHub repositories) also authorizes pushing `main` to its configured remote and
+applying the affected managed targets, as specified in the global Git workflow.
+Pushes to other branches require a separate explicit request.
 
 If the configured diff command or pager is unavailable, use
 `chezmoi --source <absolute-task-checkout> --use-builtin-diff --no-pager diff --
