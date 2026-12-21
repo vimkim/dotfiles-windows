@@ -781,6 +781,47 @@ class WindowsHelperTests(unittest.TestCase):
                 self.assertEqual(self.success(result), "STARTUP_OK:Function:Invoke-List")
                 self.assertEqual(result.stderr, "")
 
+    def test_powershell_add_process_path_prepends_and_deduplicates(self):
+        task_home = self.root / "path_precedence_home"
+        local_appdata = task_home / "AppData/Local"
+        mise_shims = local_appdata / "mise/shims"
+        windows_apps = local_appdata / "Microsoft/WindowsApps"
+        mise_shims.mkdir(parents=True)
+        windows_apps.mkdir(parents=True)
+
+        profile = REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
+        sys32 = str(Path(os.environ["WINDIR"]) / "System32")
+        mise_norm = str(mise_shims).rstrip("\\/").lower()
+        winapps_norm = str(windows_apps).rstrip("\\/").lower()
+
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                shell_dir = str(Path(shutil.which(shell)).parent)
+                extra = {
+                    "USERPROFILE": str(task_home),
+                    "HOME": str(task_home),
+                    "APPDATA": str(task_home / "AppData/Roaming"),
+                    "LOCALAPPDATA": str(local_appdata),
+                    "PATH": os.pathsep.join([
+                        shell_dir,
+                        sys32,
+                        str(windows_apps),
+                        str(mise_shims),
+                        f"{mise_shims}\\",
+                    ]),
+                }
+                result = self.run_command([
+                    shell, "-NoProfile", "-Command",
+                    f". '{profile}'; $env:Path"
+                ], extra=extra)
+                entries = [
+                    entry.rstrip("\\/").lower()
+                    for entry in self.success(result).split(";")
+                    if entry
+                ]
+                self.assertEqual(entries.count(mise_norm), 1, entries)
+                self.assertLess(entries.index(mise_norm), entries.index(winapps_norm), entries)
+
     def test_windows_terminal_ghostty_theme(self):
         settings_path = REPO / "AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
         settings = json.loads(settings_path.read_text(encoding="utf-8"))

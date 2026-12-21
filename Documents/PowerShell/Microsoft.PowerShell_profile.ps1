@@ -20,10 +20,11 @@ function Add-ProcessPath {
     param([Parameter(Mandatory = $true)][string]$Path)
 
     if (-not (Test-Path -LiteralPath $Path)) { return }
-    $entries = @($env:Path -split ';' | Where-Object { $_ })
-    if ($entries -notcontains $Path) {
-        $env:Path = "$Path;$env:Path"
-    }
+    $normalized = $Path.TrimEnd('\', '/')
+    $entries = @($env:Path -split ';' | Where-Object {
+        $_ -and ($_.TrimEnd('\', '/') -ine $normalized)
+    })
+    $env:Path = (@($Path) + $entries) -join ';'
 }
 
 $userHome = Get-UserHome
