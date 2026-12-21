@@ -33,7 +33,7 @@ Add-ProcessPath 'C:\msys64\mingw64\bin'
 Add-ProcessPath (Join-Path $env:LOCALAPPDATA 'mise\shims')
 $wingetPackages = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
 Get-ChildItem -LiteralPath $wingetPackages -Directory -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '^(ajeetdsouza\.zoxide_|Casey\.Just_)' } |
+    Where-Object { $_.Name -match '^(ajeetdsouza\.zoxide_|Casey\.Just_|Atuinsh\.Atuin_)' } |
     ForEach-Object { Add-ProcessPath $_.FullName }
 
 foreach ($name in @('gl', 'gcm', 'gp', 'gps', 'h', 'ii', 'ni', 'sl')) {
@@ -162,7 +162,7 @@ function Invoke-HelperPaste {
 }
 
 ###############################################################################
-# Interactive tools (PSReadLine, PSFzf, Prompt, Zoxide)
+# Interactive tools (PSReadLine, PSFzf, Atuin, Prompt, Zoxide)
 ###############################################################################
 
 if (Get-Module -ListAvailable -Name PSReadLine) {
@@ -187,6 +187,23 @@ if (Get-Module -ListAvailable -Name PSFzf) {
 }
 if (Get-Command Set-PSFzfOption -ErrorAction SilentlyContinue) {
     Set-PSFzfOption -PSReadLineChordProvider 'ctrl+t' -PSReadLineChordReverseHistory 'ctrl+r'
+}
+
+if ($env:TERM -ne 'dumb' -and
+    (Get-Command atuin -ErrorAction SilentlyContinue) -and
+    (Get-Module -Name PSReadLine -ErrorAction SilentlyContinue)) {
+    try {
+        if (-not (Get-Module -Name Atuin -ErrorAction SilentlyContinue)) {
+            $atuinInit = (& atuin init powershell 2>$null | Out-String)
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($atuinInit)) {
+                Invoke-Expression $atuinInit
+            }
+        } elseif (Get-Command Enable-AtuinSearchKeys -ErrorAction SilentlyContinue) {
+            Enable-AtuinSearchKeys -CtrlR $true -UpArrow $true
+        }
+    } catch {
+        Write-Verbose "Atuin initialization skipped: $($_.Exception.Message)"
+    }
 }
 
 if ($env:TERM -ne 'dumb' -and (Get-Command starship -ErrorAction SilentlyContinue)) {

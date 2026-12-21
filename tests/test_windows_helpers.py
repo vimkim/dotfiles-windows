@@ -1011,6 +1011,46 @@ class WindowsHelperTests(unittest.TestCase):
                     self.assertEqual(proc.stdout.strip().splitlines()[-1], expected_pwd)
         self.assertEqual(list(picker_tmp.iterdir()), [])
 
+    def test_powershell_atuin_ctrl_r_and_idempotency(self):
+        if shutil.which("atuin") is None:
+            self.skipTest("atuin not installed")
+
+        profile = REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
+        profile.read_bytes().decode("ascii")
+        escaped_profile = str(profile).replace("'", "''")
+
+        code = (
+            "$ProgressPreference = 'SilentlyContinue'\n"
+            f". '{escaped_profile}'\n"
+            f". '{escaped_profile}'\n"
+            "$handlers = @{}\n"
+            "Get-PSReadLineKeyHandler -Bound | Where-Object { $_.Key -in @('Ctrl+r', 'UpArrow', 'Ctrl+t') } | "
+            "ForEach-Object { $handlers[$_.Key] = $_.Function }\n"
+            "[PSCustomObject]@{\n"
+            "    module = if (Get-Module -Name Atuin -ErrorAction SilentlyContinue) { 'Atuin' } else { '' }\n"
+            "    has_session = -not [string]::IsNullOrWhiteSpace($env:ATUIN_SESSION)\n"
+            "    has_psfzf = [bool](Get-Module -Name PSFzf -ErrorAction SilentlyContinue)\n"
+            "    handlers = $handlers\n"
+            "} | ConvertTo-Json -Compress\n"
+        )
+        encoded = base64.b64encode(code.encode("utf-16-le")).decode("ascii")
+
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                result = self.run_command(
+                    [shell, "-NoProfile", "-EncodedCommand", encoded],
+                    extra={"TERM": "", "CI": "1"},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                payload = json.loads(result.stdout.strip().splitlines()[-1])
+                self.assertEqual(payload["module"], "Atuin")
+                self.assertTrue(payload["has_session"])
+                self.assertEqual(payload["handlers"].get("Ctrl+r"), "Runs Atuin search")
+                self.assertEqual(payload["handlers"].get("UpArrow"), "Runs Atuin search")
+                if payload["has_psfzf"]:
+                    self.assertEqual(payload["handlers"].get("Ctrl+t"), "Fzf Provider Select")
+
 
 if __name__ == "__main__":
     unittest.main()
