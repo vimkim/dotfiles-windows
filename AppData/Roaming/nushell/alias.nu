@@ -136,6 +136,22 @@ def --env ni [] {
 }
 alias nie = nvim ./.just/justfile
 
+def _my_remotes_justfile [] {
+  let root = ($env.MY_REMOTES? | default ($nu.home-dir | path join "gh" "my-remotes"))
+  $root | path join "justfile"
+}
+
+def --env --wrapped nr [...args: string] {
+  let file = (_my_remotes_justfile)
+  if ($args | is-not-empty) { ^just -f $file -d . ...$args; return }
+  let recipe = (_helper_command "just-pick-and-print.nu" ["-f" $file "-d" "."])
+  if $recipe != "" { _helper_paste $"just -f ($file | to json --raw) -d . ($recipe | to json --raw)" }
+}
+
+def nre [] {
+  ^($env.EDITOR? | default "nvim") (_my_remotes_justfile)
+}
+
 alias n1 = just n1
 alias n2 = just n2
 alias n3 = just n3

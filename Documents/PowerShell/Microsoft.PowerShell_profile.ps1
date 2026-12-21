@@ -936,6 +936,25 @@ function ni {
 }
 function nie { & $env:EDITOR './.just/justfile' }
 
+function Get-MyRemotesJustfile {
+    $root = if ($env:MY_REMOTES) { $env:MY_REMOTES } else { Join-Path (Get-UserHome) 'gh\my-remotes' }
+    Join-Path $root 'justfile'
+}
+
+function nr {
+    $file = Get-MyRemotesJustfile
+    if ($args.Count -gt 0) {
+        & just -f $file -d . @args
+        return
+    }
+    $recipe = Invoke-NuHelper -Script 'just-pick-and-print.nu' -Arguments @('-f', $file, '-d', '.')
+    if ($recipe) {
+        $quotedFile = "'" + $file.Replace("'", "''") + "'"
+        Invoke-HelperPaste -Command ('just -f ' + $quotedFile + ' -d . ' + ($recipe | ConvertTo-Json))
+    }
+}
+function nre { & $env:EDITOR (Get-MyRemotesJustfile) }
+
 function n1 { just n1 @args }
 function n2 { just n2 @args }
 function n3 { just n3 @args }

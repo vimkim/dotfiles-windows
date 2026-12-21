@@ -417,6 +417,20 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual(self.success(self.aliases("ni", extra={"FZF_DEFAULT_OPTS": "--filter=test-it"})),
                          'just -f "./.just/justfile" -d . "test-it"')
         self.assertIn("TEST_EXECUTED", self.success(self.aliases("n test-it")))
+        remotes = self.root / "my remotes dir"
+        remotes.mkdir()
+        remotes_justfile = remotes / "justfile"
+        shutil.copyfile(self.data / "justfile", remotes_justfile)
+        remotes_env = {"MY_REMOTES": str(remotes), "FZF_DEFAULT_OPTS": "--filter=test-it"}
+        self.assertEqual(
+            self.success(self.aliases("nr", extra=remotes_env)),
+            f"just -f {json.dumps(str(remotes_justfile))} -d . \"test-it\"",
+        )
+        self.assertEqual(
+            self.success(self.aliases("nr", extra={"MY_REMOTES": str(remotes), "FZF_DEFAULT_OPTS": "--filter=ABSENT"})),
+            "",
+        )
+        self.assertIn("TEST_EXECUTED", self.success(self.aliases("nr test-it", extra={"MY_REMOTES": str(remotes)})))
 
     def test_project_roots_depth_names_and_cancel(self):
         target = self.directory("ProjectTarget", 100)
@@ -739,6 +753,23 @@ class WindowsHelperTests(unittest.TestCase):
                     self.success(self.run_ps(shell, "ni", extra={"FZF_DEFAULT_OPTS": "--filter=test-it"})),
                     'just -f "./.just/justfile" -d . "test-it"',
                 )
+                remotes = self.root / f"my remotes {shell}"
+                remotes.mkdir()
+                remotes_justfile = remotes / "justfile"
+                shutil.copyfile(self.data / "justfile", remotes_justfile)
+                quoted_remotes_jf = "'" + str(remotes_justfile).replace("'", "''") + "'"
+                self.assertEqual(
+                    self.success(self.run_ps(
+                        shell,
+                        "nr",
+                        extra={"MY_REMOTES": str(remotes), "FZF_DEFAULT_OPTS": "--filter=test-it"},
+                    )),
+                    f'just -f {quoted_remotes_jf} -d . "test-it"',
+                )
+                self.assertIn(
+                    "TEST_EXECUTED",
+                    self.success(self.run_ps(shell, "nr test-it", extra={"MY_REMOTES": str(remotes)})),
+                )
                 self.assertIn("TEST_EXECUTED", self.success(self.run_ps(shell, "n test-it")))
                 self.assertEqual(self.success(self.run_ps(shell, "dv -w")), 'nvim -c "DiffviewOpen"')
                 dn_cmd = self.success(self.run_ps(shell, "dn HEAD~1 HEAD"))
@@ -752,6 +783,54 @@ class WindowsHelperTests(unittest.TestCase):
                 lf_out = self.success(self.run_ps(shell, "lf --color=never --icons=never"))
                 self.assertIn("only_file.txt", lf_out)
                 self.assertNotIn("ProjectTarget", lf_out)
+
+    def test_code_remote_follows_ssh_includes_and_skips_missing(self):
+        fake_home = self.root / "ssh_home"
+        ssh_dir = fake_home / ".ssh"
+        remotes_dir = fake_home / "gh" / "my-remotes"
+        ssh_dir.mkdir(parents=True)
+        remotes_dir.mkdir(parents=True)
+        (remotes_dir / "ssh_config").write_text(
+            "Host dev2-server dev2-alias\n"
+            "    HostName 192.168.4.2\n"
+            "Host *.internal\n"
+            "    User test\n"
+            "Host dev2-container-1\n"
+            "    HostName 192.168.4.151\n",
+            encoding="utf-8",
+        )
+        (ssh_dir / "config").write_text(
+            "Include ~/gh/my-remotes/ssh_config ~/gh/my-remotes/missing_config\n"
+            "Include config\n"
+            "Host *\n"
+            "    ServerAliveInterval 60\n"
+            "Host local-only\n"
+            "    HostName 127.0.0.1\n",
+            encoding="utf-8",
+        )
+        code_log = self.root / "code_args.txt"
+        mock_code = self.mock_bin / "code.cmd"
+        mock_code.write_text(
+            f'@echo off\n"{sys.executable}" -c "import pathlib,sys; '
+            f'pathlib.Path({str(code_log)!r}).write_text(\' \'.join(sys.argv[1:]), encoding=\'utf-8\')" %*\n',
+            encoding="utf-8",
+        )
+        script = REPO / "dot_local" / "bin" / "code-remote.ps1"
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                code_log.unlink(missing_ok=True)
+                self.success(self.run_command(
+                    [shell, "-NoProfile", "-File", str(script), "/work"],
+                    extra={
+                        "USERPROFILE": str(fake_home),
+                        "FZF_DEFAULT_OPTS": "--filter=dev2-container-1",
+                        "PATH": os.pathsep.join([str(self.mock_bin), os.environ.get("PATH", "")]),
+                    },
+                ))
+                self.assertEqual(
+                    code_log.read_text(encoding="utf-8"),
+                    "--remote ssh-remote+dev2-container-1 /work",
+                )
 
     def test_powershell_fresh_startup_and_ps5_wrapper(self):
         task_home = self.root / "fresh ps home"
