@@ -1130,6 +1130,84 @@ class WindowsHelperTests(unittest.TestCase):
                 if payload["has_psfzf"]:
                     self.assertEqual(payload["handlers"].get("Ctrl+t"), "Fzf Provider Select")
 
+    def test_powershell_profile_fzf_pickers_do_not_collide_with_psfzf(self):
+        hist_dir = self.directory("HistoryTarget 한글", 100)
+        bm_dir = self.directory("BookmarkTarget 한글", 200)
+
+        modules_dir = self.root / "modules"
+        mock_psfzf = modules_dir / "PSFzf"
+        mock_psfzf.mkdir(parents=True)
+        (mock_psfzf / "PSFzf.psm1").write_text(
+            "function Invoke-Fzf { throw 'PSFzf Invoke-Fzf should not be called by profile pickers' }\n"
+            "function Set-PsFzfOption { param([string]$PSReadLineChordProvider, [string]$PSReadLineChordReverseHistory) }\n"
+            "Export-ModuleMember -Function Invoke-Fzf, Set-PsFzfOption\n",
+            encoding="utf-8",
+        )
+
+        appdata = self.root / "psfzf_appdata"
+        layout_dir = appdata / "zellij/config/layouts"
+        layout_dir.mkdir(parents=True)
+        (layout_dir / "dev.kdl").write_text("layout {}\n", encoding="utf-8")
+
+        base_ps_module_path = os.environ.get("PSModulePath", "")
+        ps_module_path = os.pathsep.join(
+            [str(modules_dir), base_ps_module_path] if base_ps_module_path else [str(modules_dir)]
+        )
+
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                ps_home = self.root / f"psfzf_home_{shell}"
+                dirlog = ps_home / ".local/share/nu/dirlog.json"
+                dirlog.parent.mkdir(parents=True)
+                dirlog.write_text(json.dumps([str(hist_dir)], ensure_ascii=False), encoding="utf-8")
+                bm_file = ps_home / ".bookmarks.nuon"
+                bm_file.write_text(
+                    json.dumps([{"name": "bm-target", "path": str(bm_dir)}], ensure_ascii=False),
+                    encoding="utf-8",
+                )
+
+                extra = {
+                    "HOME": str(ps_home),
+                    "USERPROFILE": str(ps_home),
+                    "APPDATA": str(appdata),
+                    "PSModulePath": ps_module_path,
+                }
+
+                # 1. Profile must not shadow PSFzf\Invoke-Fzf
+                src_out = self.success(self.run_ps(
+                    shell,
+                    "(Get-Command Invoke-Fzf).Source",
+                    extra=extra,
+                ))
+                self.assertEqual(src_out.splitlines()[-1], "PSFzf")
+
+                # 2. ch navigates via Invoke-ProfileFzf without InputLines error
+                ch_result = self.run_ps(
+                    shell,
+                    "ch; (Get-Location).Path",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=HistoryTarget"},
+                )
+                self.assertNotIn("InputLines", ch_result.stderr)
+                self.assertEqual(self.success(ch_result).splitlines()[-1], str(hist_dir))
+
+                # 3. bm navigates via Invoke-ProfileFzf
+                bm_result = self.run_ps(
+                    shell,
+                    "bm; (Get-Location).Path",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=bm-target"},
+                )
+                self.assertNotIn("InputLines", bm_result.stderr)
+                self.assertEqual(self.success(bm_result).splitlines()[-1], str(bm_dir))
+
+                # 4. Select-ZellijLayout returns 'dev' via Invoke-ProfileFzf
+                layout_result = self.run_ps(
+                    shell,
+                    "Select-ZellijLayout",
+                    extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dev"},
+                )
+                self.assertNotIn("InputLines", layout_result.stderr)
+                self.assertEqual(self.success(layout_result).splitlines()[-1], "dev")
+
 
 if __name__ == "__main__":
     unittest.main()

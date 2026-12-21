@@ -75,7 +75,7 @@ function Invoke-WithUtf8Encoding {
     }
 }
 
-function Invoke-Fzf {
+function Invoke-ProfileFzf {
     param(
         [string[]]$InputLines = @(),
         [string[]]$Arguments = @()
@@ -324,7 +324,7 @@ function Select-DirHistory {
     $fzfArgs = @('--height', '60%', '--reverse', '--ansi', '--header', $Header)
     if ($Multi) { $fzfArgs += '--multi' }
 
-    return @(Invoke-Fzf -InputLines $colored -Arguments $fzfArgs)
+    return @(Invoke-ProfileFzf -InputLines $colored -Arguments $fzfArgs)
 }
 
 function Clear-StaleDirHistory {
@@ -609,7 +609,7 @@ function Invoke-BookmarkDelete {
     }
 
     $lines = @(Format-BookmarkLines -Bookmarks $bookmarks)
-    $selected = @(Invoke-Fzf -InputLines $lines -Arguments @(
+    $selected = @(Invoke-ProfileFzf -InputLines $lines -Arguments @(
         '--height', '60%', '--reverse', '--multi',
         '--header', 'Select bookmark(s) to delete (TAB to multi-select)'
     ))
@@ -664,7 +664,7 @@ function bm {
     }
 
     $lines = @(Format-BookmarkLines -Bookmarks $bookmarks)
-    $selected = @(Invoke-Fzf -InputLines $lines -Arguments @(
+    $selected = @(Invoke-ProfileFzf -InputLines $lines -Arguments @(
         '--height', '60%', '--reverse',
         '--header', 'Bookmarks (Enter=cd, Ctrl-C=cancel)'
     ))
@@ -992,7 +992,7 @@ function Select-ZellijLayout {
         Write-Output 'No Zellij layouts found.'
         return $null
     }
-    $selected = @(Invoke-Fzf -InputLines $layouts -Arguments @(
+    $selected = @(Invoke-ProfileFzf -InputLines $layouts -Arguments @(
         '--height', '60%', '--reverse', '--header', 'Select layout for new Zellij session'
     ))
     if ($selected.Count -eq 0) { return $null }
@@ -1037,7 +1037,7 @@ function za {
     }
 
     if ($sessions.Count -gt 0) {
-        $selected = @(Invoke-Fzf -InputLines $sessions -Arguments @(
+        $selected = @(Invoke-ProfileFzf -InputLines $sessions -Arguments @(
             '--height', '60%', '--reverse', '--header', 'Attach to Zellij session'
         ))
         if ($selected.Count -eq 0) {
