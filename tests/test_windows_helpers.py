@@ -512,6 +512,59 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual((config / "mise.nu").read_text(encoding="utf-8"), "")
         self.assertEqual((config / "zoxide.nu").read_text(encoding="utf-8"), "")
 
+    def test_nushell_strips_deprecated_mise_no_infer_flag(self):
+        task_home = self.root / "mise home"
+        config = task_home / "AppData/Roaming/nushell"
+        config.mkdir(parents=True)
+        for name in ["env.nu", "config.nu", "alias.nu", "eza.nu"]:
+            shutil.copyfile(REPO / "AppData/Roaming/nushell" / name, config / name)
+        mise_bin = self.root / "mise_bin"
+        mise_bin.mkdir()
+        mock_script = mise_bin / "mock_mise.py"
+        mock_script.write_text(
+            "import os, sys\n"
+            "if os.environ.get('MOCK_MISE_FAIL'):\n"
+            "    sys.exit(1)\n"
+            "print(\n"
+            "    'def \"parse vars\" [] {\\n'\n"
+            "    '  $in | from csv --noheaders --no-infer | rename \\'op\\' \\'name\\' \\'value\\'\\n'\n"
+            "    '}\\n'\n"
+            "    'export-env {\\n'\n"
+            "    '  \\'\\' | parse vars | ignore\\n'\n"
+            "    '}'\n"
+            ")\n",
+            encoding="utf-8",
+        )
+        (mise_bin / "mise.cmd").write_text(
+            f'@echo off\n"{sys.executable}" -X utf8 "{mock_script}" %*\n',
+            encoding="utf-8",
+        )
+        extra = {
+            "USERPROFILE": str(task_home),
+            "HOME": str(task_home),
+            "APPDATA": str(task_home / "AppData/Roaming"),
+            "LOCALAPPDATA": str(task_home / "AppData/Local"),
+            "HERDR_ENV": "",
+            "PATH": os.pathsep.join([str(mise_bin), str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")]),
+        }
+        result = self.run_command(
+            [NU, "--env-config", str(config / "env.nu"), "--config", str(config / "config.nu"), "-c", 'print "STARTUP_OK"'],
+            extra=extra,
+        )
+        self.assertEqual(self.success(result), "STARTUP_OK")
+        self.assertEqual(result.stderr, "")
+        mise_nu = (config / "mise.nu").read_text(encoding="utf-8")
+        self.assertIn("from csv --noheaders", mise_nu)
+        self.assertNotIn("--no-infer", mise_nu)
+
+        failed = self.run_command(
+            [NU, "--env-config", str(config / "env.nu"), "--config", str(config / "config.nu"), "-c", 'print "STARTUP_OK"'],
+            extra={**extra, "MOCK_MISE_FAIL": "1"},
+        )
+        self.assertEqual(self.success(failed), "STARTUP_OK")
+        self.assertEqual(failed.stderr, "")
+        self.assertEqual((config / "mise.nu").read_text(encoding="utf-8"), "")
+
     def install_agent_mocks(self):
         echo_script = self.mock_bin / "echo_args.py"
         echo_script.write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")

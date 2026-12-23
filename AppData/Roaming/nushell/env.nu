@@ -11,12 +11,20 @@ if ($winget_packages | path exists) {
 }
 
 let mise_path = ($nu.default-config-dir | path join "mise.nu")
-if (which mise | is-not-empty) {
-  ^mise activate nu | save --force $mise_path
-} else {
-  # An empty module keeps `use` parseable on a fresh machine.
-  "" | save --force $mise_path
-}
+let mise_init = if (which mise | is-not-empty) {
+  let result = (do { ^mise activate nu } | complete)
+  if $result.exit_code == 0 {
+    # Nushell 0.118+ keeps `from csv` fields as strings by default and
+    # deprecates `--no-infer`; drop it until mise ships the 0.118 fix.
+    let ver = (version)
+    if (($ver.major? | default 0) > 0) or (($ver.minor? | default 0) >= 118) {
+      $result.stdout | str replace --all "from csv --noheaders --no-infer" "from csv --noheaders"
+    } else {
+      $result.stdout
+    }
+  } else { "" }
+} else { "" }
+$mise_init | save --force $mise_path
 
 # Generate before config.nu is parsed. Keep an empty module when zoxide is
 # absent or initialization fails, so optional tools cannot break startup.
