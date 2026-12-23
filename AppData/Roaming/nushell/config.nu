@@ -25,6 +25,12 @@ const eza_init = if (($nu.default-config-dir | path join "eza.nu") | path exists
 } else { null }
 source $eza_init
 
+# Inherited OS env vars arrive as strings; clear an ancestor shell's exported
+# `__zoxide_hooked` string so zoxide.nu installs hooks cleanly in nested shells
+# while keeping in-session boolean guards intact.
+if ("__zoxide_hooked" in $env) and (($env.__zoxide_hooked | describe) == "string") {
+  hide-env __zoxide_hooked
+}
 const zoxide_init = if (($nu.default-config-dir | path join "zoxide.nu") | path exists) {
   ($nu.default-config-dir | path join "zoxide.nu")
 } else { null }

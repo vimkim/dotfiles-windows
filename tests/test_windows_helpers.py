@@ -565,6 +565,41 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual(failed.stderr, "")
         self.assertEqual((config / "mise.nu").read_text(encoding="utf-8"), "")
 
+    def test_nushell_handles_inherited_zoxide_hooked_string(self):
+        zoxide = shutil.which("zoxide", path=self.env["PATH"])
+        self.assertIsNotNone(zoxide)
+        task_home = self.root / "zoxide home"
+        config = task_home / "AppData/Roaming/nushell"
+        config.mkdir(parents=True)
+        for name in ["env.nu", "config.nu", "alias.nu", "eza.nu"]:
+            shutil.copyfile(REPO / "AppData/Roaming/nushell" / name, config / name)
+        extra = {
+            "USERPROFILE": str(task_home),
+            "HOME": str(task_home),
+            "APPDATA": str(task_home / "AppData/Roaming"),
+            "LOCALAPPDATA": str(task_home / "AppData/Local"),
+            "HERDR_ENV": "",
+            "__zoxide_hooked": "true",
+            "PATH": os.pathsep.join([str(Path(zoxide).parent), str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")]),
+        }
+        zoxide_path = json.dumps(str(config / "zoxide.nu"), ensure_ascii=False)
+        code = (
+            "let before = ($env.config.hooks.env_change.PWD | length); "
+            f"source {zoxide_path}; "
+            "let after = ($env.config.hooks.env_change.PWD | length); "
+            'print $"($env.__zoxide_hooked | describe),($before),($after)"'
+        )
+        result = self.run_command(
+            [NU, "--env-config", str(config / "env.nu"), "--config", str(config / "config.nu"), "-c", code],
+            extra=extra,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        kind, before, after = result.stdout.strip().split(",")
+        self.assertEqual(kind, "bool")
+        self.assertGreaterEqual(int(before), 2)
+        self.assertEqual(int(after), int(before))
+
     def install_agent_mocks(self):
         echo_script = self.mock_bin / "echo_args.py"
         echo_script.write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")
