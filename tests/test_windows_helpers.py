@@ -511,6 +511,7 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual((config / "mise.nu").read_text(encoding="utf-8"), "")
         self.assertEqual((config / "zoxide.nu").read_text(encoding="utf-8"), "")
+        self.assertEqual((config / "carapace.nu").read_text(encoding="utf-8"), "")
 
     def test_nushell_strips_deprecated_mise_no_infer_flag(self):
         task_home = self.root / "mise home"
@@ -559,11 +560,121 @@ class WindowsHelperTests(unittest.TestCase):
 
         failed = self.run_command(
             [NU, "--env-config", str(config / "env.nu"), "--config", str(config / "config.nu"), "-c", 'print "STARTUP_OK"'],
-            extra={**extra, "MOCK_MISE_FAIL": "1"},
+            extra={**extra, "MOCK_MISE_FAIL": "1", "NU_REFRESH_INIT_CACHE": "1"},
         )
         self.assertEqual(self.success(failed), "STARTUP_OK")
         self.assertEqual(failed.stderr, "")
         self.assertEqual((config / "mise.nu").read_text(encoding="utf-8"), "")
+
+    def test_nushell_init_cache_skips_regeneration_and_invalidates(self):
+        task_home = self.root / "cache home"
+        config = task_home / "AppData/Roaming/nushell"
+        config.mkdir(parents=True)
+        for name in ["env.nu", "config.nu", "alias.nu", "eza.nu"]:
+            shutil.copyfile(REPO / "AppData/Roaming/nushell" / name, config / name)
+
+        cache_bin = self.root / "cache_bin"
+        cache_bin.mkdir()
+        counts = self.root / "cache_counts"
+        counts.mkdir()
+        mock_py = cache_bin / "mock_init.py"
+        mock_py.write_text(
+            "import pathlib, sys\n"
+            "tool = sys.argv[1]\n"
+            "counter = pathlib.Path(sys.argv[2])\n"
+            "n = int(counter.read_text(encoding='utf-8')) if counter.exists() else 0\n"
+            "counter.write_text(str(n + 1), encoding='utf-8')\n"
+            "print(f'# generated {tool} #{n + 1}')\n",
+            encoding="utf-8",
+        )
+        tools = ("mise", "zoxide", "carapace", "starship")
+        for tool in tools:
+            (cache_bin / f"{tool}.cmd").write_text(
+                f'@echo off\n"{sys.executable}" -X utf8 "{mock_py}" {tool} "{counts / tool}"\n',
+                encoding="utf-8",
+            )
+
+        extra = {
+            "USERPROFILE": str(task_home),
+            "HOME": str(task_home),
+            "APPDATA": str(task_home / "AppData/Roaming"),
+            "LOCALAPPDATA": str(task_home / "AppData/Local"),
+            "XDG_DATA_HOME": str(task_home / "AppData/Roaming"),
+            "HERDR_ENV": "",
+            "PATH": os.pathsep.join([str(cache_bin), str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")]),
+        }
+        cmd = [
+            NU,
+            "--env-config", str(config / "env.nu"),
+            "--config", str(config / "config.nu"),
+            "-c", 'print "STARTUP_OK"',
+        ]
+
+        # 1. Cold run: each tool runs once and writes a cache header.
+        cold = self.run_command(cmd, extra=extra)
+        self.assertEqual(self.success(cold), "STARTUP_OK")
+        self.assertEqual(cold.stderr, "")
+        for tool in tools:
+            self.assertEqual((counts / tool).read_text(encoding="utf-8").strip(), "1", tool)
+        for init_file in [config / "mise.nu", config / "zoxide.nu", config / "carapace.nu", config / "vendor/autoload/starship.nu"]:
+            self.assertTrue(init_file.read_text(encoding="utf-8").startswith("# nu-init-cache: "), init_file)
+
+        # 2. Warm run: cache hit skips all external generators.
+        warm = self.run_command(cmd, extra=extra)
+        self.assertEqual(self.success(warm), "STARTUP_OK")
+        self.assertEqual(warm.stderr, "")
+        for tool in tools:
+            self.assertEqual((counts / tool).read_text(encoding="utf-8").strip(), "1", tool)
+
+        # 3. Forced refresh: every generator runs a second time.
+        forced = self.run_command(cmd, extra={**extra, "NU_REFRESH_INIT_CACHE": "1"})
+        self.assertEqual(self.success(forced), "STARTUP_OK")
+        self.assertEqual(forced.stderr, "")
+        for tool in tools:
+            self.assertEqual((counts / tool).read_text(encoding="utf-8").strip(), "2", tool)
+
+        # 4. Modified binary: only the changed tool regenerates.
+        target_cmd = cache_bin / "zoxide.cmd"
+        target_cmd.write_text(target_cmd.read_text(encoding="utf-8") + "rem bump\n", encoding="utf-8")
+        bumped = self.run_command(cmd, extra=extra)
+        self.assertEqual(self.success(bumped), "STARTUP_OK")
+        self.assertEqual(bumped.stderr, "")
+        self.assertEqual((counts / "zoxide").read_text(encoding="utf-8").strip(), "3")
+        for tool in ("mise", "carapace", "starship"):
+            self.assertEqual((counts / tool).read_text(encoding="utf-8").strip(), "2", tool)
+
+    def test_nushell_carapace_integration(self):
+        carapace = shutil.which("carapace", path=self.env["PATH"])
+        if carapace is None:
+            self.skipTest("carapace not installed")
+        task_home = self.root / "carapace home"
+        config = task_home / "AppData/Roaming/nushell"
+        config.mkdir(parents=True)
+        for name in ["env.nu", "config.nu", "alias.nu", "eza.nu"]:
+            shutil.copyfile(REPO / "AppData/Roaming/nushell" / name, config / name)
+        extra = {
+            "USERPROFILE": str(task_home),
+            "HOME": str(task_home),
+            "APPDATA": str(task_home / "AppData/Roaming"),
+            "LOCALAPPDATA": str(task_home / "AppData/Local"),
+            "HERDR_ENV": "",
+            "PATH": os.pathsep.join([str(Path(carapace).parent), str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")]),
+        }
+        code = (
+            "print ({ completer: ($env.config.completions.external.completer | describe), "
+            "case_sensitive: $env.config.completions.case_sensitive, "
+            "algorithm: $env.config.completions.algorithm } | to json -r)"
+        )
+        result = self.run_command(
+            [NU, "--env-config", str(config / "env.nu"), "--config", str(config / "config.nu"), "-c", code],
+            extra=extra,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout.strip())
+        self.assertEqual(payload, {"completer": "closure", "case_sensitive": False, "algorithm": "fuzzy"})
+        carapace_nu = (config / "carapace.nu").read_text(encoding="utf-8")
+        self.assertTrue(carapace_nu.startswith("# nu-init-cache: "))
 
     def test_nushell_handles_inherited_zoxide_hooked_string(self):
         zoxide = shutil.which("zoxide", path=self.env["PATH"])
@@ -1028,8 +1139,12 @@ class WindowsHelperTests(unittest.TestCase):
     def test_windows_terminal_stable_ubuntu_profile(self):
         settings_path = REPO / "AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
         settings = json.loads(settings_path.read_text(encoding="utf-8"))
-        self.assertEqual(settings["defaultProfile"], "{854b6d96-6669-4162-af3a-51ae4ab06379}")
+        self.assertEqual(settings["defaultProfile"], "{47302f9c-1ac4-566c-aa3e-8cf29889d6ab}")
         profiles = {profile["guid"]: profile for profile in settings["profiles"]["list"]}
+        self.assertIs(profiles["{47302f9c-1ac4-566c-aa3e-8cf29889d6ab}"]["hidden"], False)
+        self.assertIs(profiles["{574e775e-4f2a-5b96-ac1e-a2962a402336}"]["hidden"], False)
+        self.assertEqual(settings["newTabMenu"][0]["profile"], "{47302f9c-1ac4-566c-aa3e-8cf29889d6ab}")
+        self.assertEqual(settings["newTabMenu"][1]["profile"], "{574e775e-4f2a-5b96-ac1e-a2962a402336}")
         self.assertIn("{854b6d96-6669-4162-af3a-51ae4ab06379}", profiles)
         ubuntu = profiles["{854b6d96-6669-4162-af3a-51ae4ab06379}"]
         self.assertEqual(ubuntu["name"], "Ubuntu")

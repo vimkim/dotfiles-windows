@@ -228,7 +228,7 @@ Python 3 is required for the shared pickers and listing presets. fd/fzf support
 the pickers, eza/less support listings, and Just supports recipes. Startup remains
 valid when optional tools are absent. The profiles prefer installed native
 WinGet zoxide/Just packages to obsolete mise shims, changing only process PATH.
-Generated `mise.nu` and `zoxide.nu` remain machine-local.
+Generated `mise.nu`, `zoxide.nu`, and `carapace.nu` remain machine-local.
 
 The `.cmd` entry points make helpers available in both shells. They call Python
 or `nu --no-config-file` and require no Bash or WSL. In noninteractive Nu,

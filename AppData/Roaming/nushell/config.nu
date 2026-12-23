@@ -14,6 +14,11 @@ $env.config.completions = {
   external: { enable: true }
 }
 
+const carapace_init = if (($nu.default-config-dir | path join "carapace.nu") | path exists) {
+  ($nu.default-config-dir | path join "carapace.nu")
+} else { null }
+source $carapace_init
+
 $env.config.hooks = ($env.config.hooks? | default {})
 $env.config.hooks.env_change = ($env.config.hooks.env_change? | default {})
 $env.config.hooks.env_change.PWD = (
@@ -102,9 +107,38 @@ $env.config.hooks.env_change.PWD = (
 )
 
 let starship_autoload = ($nu.data-dir | path join "vendor" "autoload" "starship.nu")
-mkdir ($starship_autoload | path dirname)
-if (which starship | is-not-empty) {
-  ^starship init nu | save --force $starship_autoload
+let starship_found = (which starship | where type == "external")
+if ($starship_found | is-not-empty) {
+  let starship_exe = ($starship_found | first | get path)
+  let starship_meta = (try { ls --all $starship_exe | first } catch { null })
+  let starship_stamp = if $starship_meta == null {
+    $starship_exe
+  } else {
+    $"($starship_exe)|($starship_meta.size | into int)|($starship_meta.modified | format date '%Y%m%d%H%M%S%f')"
+  }
+  let starship_header = $"# nu-init-cache: ($starship_stamp)|nu=(version | get version)|"
+  let starship_refresh = (($env.NU_REFRESH_INIT_CACHE? | default "") != "")
+  let starship_cached = if ($starship_autoload | path exists) {
+    try { open --raw $starship_autoload | lines | get 0? | default "" } catch { "" }
+  } else {
+    ""
+  }
+  if $starship_refresh or ($starship_cached != $starship_header) {
+    let starship_res = (do { ^starship init nu } | complete)
+    if $starship_res.exit_code == 0 {
+      mkdir ($starship_autoload | path dirname)
+      let starship_tmp = $"($starship_autoload).tmp.(random chars -l 8)"
+      $"($starship_header)(char nl)($starship_res.stdout)" | save --force $starship_tmp
+      try {
+        mv --force $starship_tmp $starship_autoload
+      } catch {
+        try { rm --force $starship_tmp } catch {}
+        $"($starship_header)(char nl)($starship_res.stdout)" | save --force $starship_autoload
+      }
+    } else if ($starship_autoload | path exists) {
+      rm $starship_autoload
+    }
+  }
 } else if ($starship_autoload | path exists) {
   rm $starship_autoload
 }
