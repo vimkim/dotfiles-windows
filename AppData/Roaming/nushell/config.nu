@@ -66,8 +66,19 @@ const zellij_init = if (($nu.default-config-dir | path join "zellij.nu") | path 
 } else { null }
 source $zellij_init
 
-const atuin_init = if ('~/.local/share/atuin/init.nu' | path expand | path exists) {
-  '~/.local/share/atuin/init.nu'
+# Derive the profile root from $nu.default-config-dir when running under
+# AppData\Roaming\nushell so isolated APPDATA environments do not read the host
+# user's %USERPROFILE%\.local\share\atuin\init.nu via Windows `~` expansion.
+const atuin_home = if (
+  (($nu.default-config-dir | path dirname | path basename | str lowercase) == "roaming")
+  and (($nu.default-config-dir | path dirname | path dirname | path basename | str lowercase) == "appdata")
+) {
+  ($nu.default-config-dir | path dirname | path dirname | path dirname)
+} else {
+  $nu.home-dir
+}
+const atuin_init = if (($atuin_home | path join ".local" "share" "atuin" "init.nu") | path exists) {
+  ($atuin_home | path join ".local" "share" "atuin" "init.nu")
 } else { null }
 source $atuin_init
 

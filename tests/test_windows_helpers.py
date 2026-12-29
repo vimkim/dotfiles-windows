@@ -638,6 +638,55 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual((config / "zoxide.nu").read_text(encoding="utf-8"), "")
         self.assertEqual((config / "carapace.nu").read_text(encoding="utf-8"), "")
 
+    def test_nushell_atuin_init_isolates_from_host_profile(self):
+        task_home = self.root / "atuin isolated home"
+        config = task_home / "AppData/Roaming/nushell"
+        config.mkdir(parents=True)
+        for name in ["env.nu", "config.nu", "alias.nu", "eza.nu"]:
+            shutil.copyfile(REPO / "AppData/Roaming/nushell" / name, config / name)
+        extra = {
+            "USERPROFILE": str(task_home),
+            "HOME": str(task_home),
+            "APPDATA": str(task_home / "AppData/Roaming"),
+            "LOCALAPPDATA": str(task_home / "AppData/Local"),
+            "HERDR_ENV": "",
+            "PATH": str(Path(NU).parent) + os.pathsep + str(Path(os.environ["WINDIR"]) / "System32"),
+        }
+        # Without a local init.nu under task_home, host ~/.local/share/atuin/init.nu must NOT load.
+        without_local = self.run_command(
+            [
+                NU,
+                "--env-config",
+                str(config / "env.nu"),
+                "--config",
+                str(config / "config.nu"),
+                "-c",
+                'print ($env.ATUIN_ISOLATION_MARKER? | default "NONE")',
+            ],
+            extra=extra,
+        )
+        self.assertEqual(self.success(without_local), "NONE")
+        self.assertEqual(without_local.stderr, "")
+
+        # With an init.nu under task_home, config.nu loads that isolated file.
+        local_atuin = task_home / ".local/share/atuin/init.nu"
+        local_atuin.parent.mkdir(parents=True)
+        local_atuin.write_text('$env.ATUIN_ISOLATION_MARKER = "ISOLATED_OK"\n', encoding="utf-8")
+        with_local = self.run_command(
+            [
+                NU,
+                "--env-config",
+                str(config / "env.nu"),
+                "--config",
+                str(config / "config.nu"),
+                "-c",
+                'print ($env.ATUIN_ISOLATION_MARKER? | default "NONE")',
+            ],
+            extra=extra,
+        )
+        self.assertEqual(self.success(with_local), "ISOLATED_OK")
+        self.assertEqual(with_local.stderr, "")
+
     def test_nushell_strips_deprecated_mise_no_infer_flag(self):
         task_home = self.root / "mise home"
         config = task_home / "AppData/Roaming/nushell"

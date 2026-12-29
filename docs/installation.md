@@ -228,6 +228,13 @@ Notes:
   gh repo clone vimkim/my-remotes "$env:USERPROFILE\gh\my-remotes"
   ```
 
+- **Shared agent skills (`%USERPROFILE%\.agents\skills`)**:
+  `dot_gemini/config/skills.json.tmpl` points Antigravity CLI to
+  `%USERPROFILE%\.agents\skills`. That directory is maintained outside
+  `dotfiles-windows`; sync or populate your personal skills repo there if you
+  want shared skills (`close-gate`, `track-work`, `my-readme-preference`, etc.)
+  available on a fresh PC.
+
 - **Zellij plugins**: Applying `AppData\Roaming\zellij\config` automatically
   downloads the two pinned `.wasm` plugins declared in `.chezmoiexternal.toml`
   (`zellij-vertical-tabs.wasm` and `zjstatus.wasm`), requiring network access.
