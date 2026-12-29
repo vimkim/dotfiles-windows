@@ -1,0 +1,210 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "How vimkim/dotfiles-windows is structured and deployed",
+    "locale": "en",
+    "output": "how-it-works.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/vimkim/dotfiles-windows.git",
+      "provider": "github",
+      "revision": "52ab1b8786a8fc948926978878b8f3e409f08a1c"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "components": [
+    {
+      "id": "win_cfg",
+      "type": "security",
+      "icon": "key",
+      "label": "chezmoi.toml.tmpl",
+      "sublabel": "disables POSIX cat pager",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        { "path": ".chezmoi.toml.tmpl", "line": 1, "end_line": 7 }
+      ]
+    },
+    {
+      "id": "win_repo",
+      "type": "external",
+      "icon": "doc",
+      "label": "dotfiles-windows",
+      "sublabel": "Windows-native source repo",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        { "path": ".chezmoiignore", "line": 1, "end_line": 23 }
+      ]
+    },
+    {
+      "id": "ignore_guard",
+      "type": "security",
+      "icon": "lock",
+      "label": "Ignore & runtime",
+      "sublabel": "docs, tests, zellij locks",
+      "row": 2,
+      "col": 0,
+      "sources": [
+        { "path": ".chezmoiignore", "line": 1, "end_line": 23 }
+      ]
+    },
+    {
+      "id": "chezmoi_apply",
+      "type": "backend",
+      "icon": "sync",
+      "label": "Exact-target apply",
+      "sublabel": "diff, validate, modify_*",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        { "path": "modify_dot_gitconfig", "line": 1, "end_line": 30 },
+        { "path": "dot_claude/modify_settings.json", "line": 1, "end_line": 35 },
+        { "path": "dot_codex/modify_config.toml", "line": 1, "end_line": 28 }
+      ]
+    },
+    {
+      "id": "font_hook",
+      "type": "backend",
+      "icon": "tool",
+      "label": "Font check hook",
+      "sublabel": "run_onchange WT font check",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        { "path": ".chezmoiscripts/run_onchange_after_check-wt-fonts.ps1.tmpl", "line": 1, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "shells",
+      "type": "frontend",
+      "icon": "terminal",
+      "label": "Nu & PowerShell",
+      "sublabel": "AppData/nushell, PS profiles",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        { "path": "AppData/Roaming/nushell/config.nu", "line": 1, "end_line": 40 },
+        { "path": "AppData/Roaming/nushell/env.nu", "line": 1, "end_line": 40 },
+        { "path": "Documents/PowerShell/Microsoft.PowerShell_profile.ps1", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "helpers",
+      "type": "backend",
+      "icon": "server",
+      "label": "dot_local/bin",
+      "sublabel": ".cmd & Python pickers, ls-*",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        { "path": "dot_local/bin/dir_picker.py", "line": 1, "end_line": 35 },
+        { "path": "dot_local/bin/listing.py", "line": 1, "end_line": 35 },
+        { "path": "dot_local/bin/vc.py", "line": 1, "end_line": 35 }
+      ]
+    },
+    {
+      "id": "agents",
+      "type": "backend",
+      "icon": "bot",
+      "label": "Claude, Codex, agy",
+      "sublabel": "guidance, settings, statusline",
+      "row": 2,
+      "col": 2,
+      "sources": [
+        { "path": "dot_codex/AGENTS.md", "line": 1, "end_line": 40 },
+        { "path": "dot_gemini/antigravity-cli/modify_private_settings.json", "line": 1, "end_line": 23 },
+        { "path": "dot_gemini/antigravity-cli/statusline.py", "line": 1, "end_line": 35 }
+      ]
+    },
+    {
+      "id": "terminals",
+      "type": "frontend",
+      "icon": "globe",
+      "label": "WezTerm & Zellij",
+      "sublabel": "dot_wezterm.lua, config.kdl",
+      "row": 0,
+      "col": 3,
+      "sources": [
+        { "path": "dot_wezterm.lua", "line": 1, "end_line": 40 },
+        { "path": "AppData/Roaming/zellij/config/config.kdl", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "herdr_rt",
+      "type": "backend",
+      "icon": "webhook",
+      "label": "Herdr integration",
+      "sublabel": "named pipes & tab-status",
+      "row": 1,
+      "col": 3,
+      "sources": [
+        { "path": "AppData/Roaming/herdr/config.toml", "line": 1, "end_line": 40 },
+        { "path": "dot_local/bin/herdr_tab_status.py", "line": 1, "end_line": 40 },
+        { "path": "dot_local/bin/herdr_api.py", "line": 1, "end_line": 35 }
+      ]
+    },
+    {
+      "id": "doctor",
+      "type": "database",
+      "icon": "search",
+      "label": "dotfiles-doctor",
+      "sublabel": "DirectWrite fonts & CLI check",
+      "row": 2,
+      "col": 3,
+      "sources": [
+        { "path": "dot_local/bin/dotfiles_doctor.py", "line": 1, "end_line": 40 }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Chezmoi apply",
+      "wraps": ["chezmoi_apply", "font_hook"]
+    },
+    {
+      "kind": "region",
+      "label": "Windows user targets",
+      "wraps": ["shells", "helpers", "agents"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Runtime & diagnostics",
+      "wraps": ["herdr_rt", "doctor"]
+    }
+  ],
+  "connections": [
+    { "id": "cfg-to-apply", "from": "win_cfg", "to": "chezmoi_apply", "label": "No POSIX pager" },
+    { "id": "repo-to-apply", "from": "win_repo", "to": "chezmoi_apply", "label": "Exact file target", "variant": "emphasis" },
+    { "id": "ignore-to-apply", "from": "ignore_guard", "to": "chezmoi_apply", "label": "Exclude state", "variant": "security" },
+    { "id": "apply-to-hook", "from": "chezmoi_apply", "to": "font_hook", "label": "WT settings changed", "variant": "dashed" },
+    { "id": "apply-to-shells", "from": "chezmoi_apply", "to": "shells", "label": "Write profiles", "variant": "emphasis" },
+    { "id": "apply-to-helpers", "from": "chezmoi_apply", "to": "helpers", "label": "Install wrappers", "variant": "emphasis" },
+    { "id": "apply-to-agents", "from": "chezmoi_apply", "to": "agents", "label": "Merge local JSON" },
+    { "id": "shells-to-terminals", "from": "shells", "to": "terminals", "label": "Launch shell" },
+    { "id": "helpers-to-herdr", "from": "helpers", "to": "herdr_rt", "label": "Named pipe events", "variant": "dashed" },
+    { "id": "hook-to-doctor", "from": "font_hook", "to": "doctor", "label": "Warn on missing fonts", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Windows-native merge templates",
+      "items": [
+        "modify_dot_gitconfig and modify_*settings.json keep machine-local keys intact.",
+        "Always preview and apply exact file targets instead of chezmoi apply --force."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "No Bash or WSL required",
+      "items": [
+        ".cmd launchers invoke Python or nu --no-config-file directly.",
+        "Legacy Herdr helpers use Python stdlib over Windows named pipes."
+      ]
+    }
+  ]
+}

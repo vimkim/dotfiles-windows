@@ -1,5 +1,7 @@
 # Repository-only documentation.
 README.md
+README.ko.md
+assets/readme/**
 AGENTS.md
 CLAUDE.md
 docs
