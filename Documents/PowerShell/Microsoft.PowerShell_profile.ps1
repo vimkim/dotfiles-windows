@@ -941,16 +941,75 @@ function Get-MyRemotesJustfile {
     Join-Path $root 'justfile'
 }
 
+function Resolve-MyRemotesSshArgs {
+    param(
+        [Parameter(Mandatory = $true)][string]$File,
+        [Parameter(Mandatory = $true)][string[]]$RecipeArgs
+    )
+
+    if ($RecipeArgs.Count -eq 0) { return $null }
+    $first = [string]$RecipeArgs[0]
+    if ($first.StartsWith('-') -or $first.Contains('=')) { return $null }
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $null }
+    if (-not (Get-Command just -ErrorAction SilentlyContinue)) { return $null }
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $raw = Invoke-WithUtf8Encoding {
+            & just -f $File -d . --dry-run @RecipeArgs 2>&1
+        }
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($exitCode -ne 0) { return $null }
+
+    $lines = @($raw | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { [string]$_ }
+    } | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+    if ($lines.Count -ne 1) { return $null }
+    $cmd = $lines[0]
+    if ($cmd -notmatch '^ssh\s+') { return $null }
+    if ($cmd.Contains("'") -or ($cmd -match '[|&;><`$()"]')) { return $null }
+
+    $tokens = @($cmd -split '\s+' | Where-Object { $_ -ne '' })
+    if ($tokens.Count -lt 2) { return $null }
+    return ,($tokens[1..($tokens.Count - 1)])
+}
+
 function nr {
     $file = Get-MyRemotesJustfile
     if ($args.Count -gt 0) {
+        $sshArgs = Resolve-MyRemotesSshArgs -File $file -RecipeArgs @($args | ForEach-Object { [string]$_ })
+        if ($null -ne $sshArgs) {
+            & ssh @sshArgs
+            return
+        }
         & just -f $file -d . @args
         return
     }
     $recipe = Invoke-NuHelper -Script 'just-pick-and-print.nu' -Arguments @('-f', $file, '-d', '.')
     if ($recipe) {
-        $quotedFile = "'" + $file.Replace("'", "''") + "'"
-        Invoke-HelperPaste -Command ('just -f ' + $quotedFile + ' -d . ' + ($recipe | ConvertTo-Json))
+        $sshArgs = Resolve-MyRemotesSshArgs -File $file -RecipeArgs @($recipe)
+        if ($null -ne $sshArgs) {
+            Invoke-HelperPaste -Command ('ssh ' + ($sshArgs -join ' '))
+        } else {
+            $quotedFile = "'" + $file.Replace("'", "''") + "'"
+            Invoke-HelperPaste -Command ('just -f ' + $quotedFile + ' -d . ' + ($recipe | ConvertTo-Json))
+        }
+    }
+}
+
+Register-ArgumentCompleter -CommandName @('nr') -ScriptBlock {
+    param($commandName, $wordToComplete, $commandAst, $fakeBoundParameters)
+    $file = Get-MyRemotesJustfile
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return }
+    if (-not (Get-Command just -ErrorAction SilentlyContinue)) { return }
+    $summary = & just -f $file -d . --summary 2>$null
+    if (-not $summary) { return }
+    foreach ($recipe in ($summary -split '\s+' | Where-Object { $_ -and $_ -like "$wordToComplete*" })) {
+        [System.Management.Automation.CompletionResult]::new($recipe, $recipe, 'ParameterValue', $recipe)
     }
 }
 function nre { & $env:EDITOR (Get-MyRemotesJustfile) }

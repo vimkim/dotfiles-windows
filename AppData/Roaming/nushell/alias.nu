@@ -141,11 +141,53 @@ def _my_remotes_justfile [] {
   $root | path join "justfile"
 }
 
-def --env --wrapped nr [...args: string] {
+def "nu-complete nr-recipes" [] {
   let file = (_my_remotes_justfile)
-  if ($args | is-not-empty) { ^just -f $file -d . ...$args; return }
+  if (not ($file | path exists)) or (which just | is-empty) { return [] }
+  ^just -f $file -d . --summary | split row ' ' | where { $in != "" }
+}
+
+def _resolve_nr_ssh_args [file: string, args: list<string>] {
+  if ($args | is-empty) { return null }
+  let first = $args.0
+  if ($first | str starts-with "-") or ($first | str contains "=") { return null }
+  if (not ($file | path exists)) or (which just | is-empty) { return null }
+
+  let result = (do { ^just -f $file -d . --dry-run ...$args } | complete)
+  if $result.exit_code != 0 { return null }
+
+  let lines = ($result.stderr | lines | each {|line| $line | str trim } | where { $in != "" })
+  if ($lines | length) != 1 { return null }
+
+  let cmd = $lines.0
+  if not ($cmd =~ '^ssh\s+') { return null }
+  if ($cmd | str contains "'") or ($cmd =~ '[|&;><`$()"]') { return null }
+
+  let tokens = ($cmd | split row --regex '\s+' | where { $in != "" })
+  if ($tokens | length) < 2 { return null }
+  $tokens | skip 1
+}
+
+def --env --wrapped nr [...args: string@"nu-complete nr-recipes"] {
+  let file = (_my_remotes_justfile)
+  if ($args | is-not-empty) {
+    let ssh_args = (_resolve_nr_ssh_args $file $args)
+    if $ssh_args != null {
+      ^ssh ...$ssh_args
+      return
+    }
+    ^just -f $file -d . ...$args
+    return
+  }
   let recipe = (_helper_command "just-pick-and-print.nu" ["-f" $file "-d" "."])
-  if $recipe != "" { _helper_paste $"just -f ($file | to json --raw) -d . ($recipe | to json --raw)" }
+  if $recipe != "" {
+    let ssh_args = (_resolve_nr_ssh_args $file [$recipe])
+    if $ssh_args != null {
+      _helper_paste $"ssh ($ssh_args | str join ' ')"
+    } else {
+      _helper_paste $"just -f ($file | to json --raw) -d . ($recipe | to json --raw)"
+    }
+  }
 }
 
 def nre [] {

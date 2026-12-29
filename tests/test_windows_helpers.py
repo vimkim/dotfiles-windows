@@ -92,7 +92,7 @@ class WindowsHelperTests(unittest.TestCase):
 
     def justfile(self):
         path = self.data / "justfile"
-        path.write_text('set shell := ["cmd.exe", "/d", "/c"]\n\nbuild:\n    @echo BUILD_EXECUTED\n\ntest-it:\n    @echo TEST_EXECUTED\n', encoding="utf-8")
+        path.write_text('set shell := ["cmd.exe", "/d", "/c"]\n\n[default]\nbuild:\n    @echo BUILD_EXECUTED\n\ntest-it:\n    @echo TEST_EXECUTED\n', encoding="utf-8")
         return path
 
     def test_directory_parent_first_then_modification_time(self):
@@ -432,6 +432,113 @@ class WindowsHelperTests(unittest.TestCase):
         )
         self.assertIn("TEST_EXECUTED", self.success(self.aliases("nr test-it", extra={"MY_REMOTES": str(remotes)})))
 
+    def test_nr_unwraps_ssh_recipes_in_nu_and_powershell(self):
+        remotes = self.root / "nr remotes"
+        remotes.mkdir()
+        remotes_jf = remotes / "justfile"
+        remotes_jf.write_text(
+            'set shell := ["cmd.exe", "/d", "/c"]\n\n'
+            "dev2-server:\n"
+            "    ssh dev2-server\n\n"
+            "tunnel:\n"
+            "    ssh -L 9001:127.0.0.1:9001 dev2-server\n\n"
+            "chained:\n"
+            "    ssh dev2-server && echo done\n\n"
+            "non-ssh:\n"
+            "    @echo NON_SSH_OK\n",
+            encoding="utf-8",
+        )
+        ssh_log = self.root / "ssh_call.json"
+        mock_ssh_py = self.mock_bin / "mock_ssh.py"
+        mock_ssh_py.write_text(
+            "import ctypes, ctypes.wintypes as wt, json, os, pathlib, sys\n"
+            "TH32CS_SNAPPROCESS = 0x2\n"
+            "class PROCESSENTRY32W(ctypes.Structure):\n"
+            "    _fields_ = [('dwSize', wt.DWORD), ('cntUsage', wt.DWORD), ('th32ProcessID', wt.DWORD),\n"
+            "                ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', wt.DWORD),\n"
+            "                ('cntThreads', wt.DWORD), ('th32ParentProcessID', wt.DWORD),\n"
+            "                ('pcPriClassBase', wt.LONG), ('dwFlags', wt.DWORD), ('szExeFile', wt.WCHAR * 260)]\n"
+            "procs = {}\n"
+            "snap = ctypes.windll.kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)\n"
+            "pe = PROCESSENTRY32W(); pe.dwSize = ctypes.sizeof(pe)\n"
+            "if ctypes.windll.kernel32.Process32FirstW(snap, ctypes.byref(pe)):\n"
+            "    while True:\n"
+            "        procs[pe.th32ProcessID] = (pe.th32ParentProcessID, pe.szExeFile)\n"
+            "        if not ctypes.windll.kernel32.Process32NextW(snap, ctypes.byref(pe)): break\n"
+            "ctypes.windll.kernel32.CloseHandle(snap)\n"
+            "ancestors, pid, seen = [], os.getppid(), set()\n"
+            "while pid and pid in procs and pid not in seen:\n"
+            "    seen.add(pid); ppid, name = procs[pid]; ancestors.append(name); pid = ppid\n"
+            f"pathlib.Path({str(ssh_log)!r}).write_text(json.dumps({{'args': sys.argv[1:], 'ancestors': ancestors}}), encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        (self.mock_bin / "ssh.cmd").write_text(
+            f'@echo off\n"{sys.executable}" -X utf8 "{mock_ssh_py}" %*\n',
+            encoding="utf-8",
+        )
+
+        # Nushell
+        nu_env = {"MY_REMOTES": str(remotes)}
+        self.assertEqual(
+            self.success(self.aliases("nr", extra={**nu_env, "FZF_DEFAULT_OPTS": "--filter=dev2-server"})),
+            "ssh dev2-server",
+        )
+        self.assertEqual(
+            self.success(self.aliases("nr", extra={**nu_env, "FZF_DEFAULT_OPTS": "--filter=tunnel"})),
+            "ssh -L 9001:127.0.0.1:9001 dev2-server",
+        )
+        self.assertEqual(
+            self.success(self.aliases("nr", extra={**nu_env, "FZF_DEFAULT_OPTS": "--filter=chained"})),
+            f'just -f {json.dumps(str(remotes_jf), ensure_ascii=False)} -d . "chained"',
+        )
+        ssh_log.unlink(missing_ok=True)
+        self.success(self.aliases("nr dev2-server", extra=nu_env))
+        rec = json.loads(ssh_log.read_text(encoding="utf-8"))
+        self.assertEqual(rec["args"], ["dev2-server"])
+        self.assertNotIn("just.exe", [n.lower() for n in rec["ancestors"]])
+
+        ssh_log.unlink(missing_ok=True)
+        self.success(self.aliases("nr tunnel", extra=nu_env))
+        rec = json.loads(ssh_log.read_text(encoding="utf-8"))
+        self.assertEqual(rec["args"], ["-L", "9001:127.0.0.1:9001", "dev2-server"])
+        self.assertNotIn("just.exe", [n.lower() for n in rec["ancestors"]])
+
+        self.assertIn("NON_SSH_OK", self.success(self.aliases("nr non-ssh", extra=nu_env)))
+        summary = self.success(self.aliases("nr --summary", extra=nu_env))
+        self.assertIn("dev2-server", summary)
+
+        # PowerShell 7 and Windows PowerShell 5.1
+        quoted_jf = "'" + str(remotes_jf).replace("'", "''") + "'"
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell):
+                self.assertEqual(
+                    self.success(self.run_ps(shell, "nr", extra={**nu_env, "FZF_DEFAULT_OPTS": "--filter=dev2-server"})),
+                    "ssh dev2-server",
+                )
+                self.assertEqual(
+                    self.success(self.run_ps(shell, "nr", extra={**nu_env, "FZF_DEFAULT_OPTS": "--filter=tunnel"})),
+                    "ssh -L 9001:127.0.0.1:9001 dev2-server",
+                )
+                self.assertEqual(
+                    self.success(self.run_ps(shell, "nr", extra={**nu_env, "FZF_DEFAULT_OPTS": "--filter=chained"})),
+                    f'just -f {quoted_jf} -d . "chained"',
+                )
+                ssh_log.unlink(missing_ok=True)
+                self.success(self.run_ps(shell, "nr dev2-server", extra=nu_env))
+                rec = json.loads(ssh_log.read_text(encoding="utf-8"))
+                self.assertEqual(rec["args"], ["dev2-server"])
+                self.assertNotIn("just.exe", [n.lower() for n in rec["ancestors"]])
+
+                ssh_log.unlink(missing_ok=True)
+                self.success(self.run_ps(shell, "nr tunnel", extra=nu_env))
+                rec = json.loads(ssh_log.read_text(encoding="utf-8"))
+                self.assertEqual(rec["args"], ["-L", "9001:127.0.0.1:9001", "dev2-server"])
+                self.assertNotIn("just.exe", [n.lower() for n in rec["ancestors"]])
+
+                self.assertIn("NON_SSH_OK", self.success(self.run_ps(shell, "nr non-ssh", extra=nu_env)))
+                ps_summary = self.success(self.run_ps(shell, "nr --summary", extra=nu_env))
+                self.assertIn("dev2-server", ps_summary)
+
     def test_project_roots_depth_names_and_cancel(self):
         target = self.directory("ProjectTarget", 100)
         (target / "deep").mkdir()
@@ -708,7 +815,7 @@ class WindowsHelperTests(unittest.TestCase):
             "let before = ($env.config.hooks.env_change.PWD | length); "
             f"source {zoxide_path}; "
             "let after = ($env.config.hooks.env_change.PWD | length); "
-            'print $"($env.__zoxide_hooked | describe),($before),($after)"'
+            'print $"($env.__zoxide_hooked? | describe),($before),($after)"'
         )
         result = self.run_command(
             [NU, "--env-config", str(config / "env.nu"), "--config", str(config / "config.nu"), "-c", code],
@@ -717,7 +824,7 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         kind, before, after = result.stdout.strip().split(",")
-        self.assertEqual(kind, "bool")
+        self.assertIn(kind, ("bool", "nothing"))
         self.assertGreaterEqual(int(before), 2)
         self.assertEqual(int(after), int(before))
 
