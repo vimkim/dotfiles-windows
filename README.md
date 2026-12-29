@@ -5,6 +5,17 @@ Windows-native configuration managed by
 a reference only; paths, shell commands, credentials, and terminal behavior
 remain Windows-specific here.
 
+## Fresh installation
+
+Setting up a new Windows PC (or migrating from the Linux `vimkim/dotfiles`
+repo)? See [docs/installation.md](docs/installation.md) for the full bootstrap
+and troubleshooting guide. Quick pre-flight summary:
+
+1. **Smart App Control**: Verify `HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy\VerifiedAndReputablePolicyState` is `0`; when `1`, Windows blocks unsigned CLIs such as `chezmoi.exe` and `nu.exe`.
+2. **PowerShell ExecutionPolicy**: Run `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force` so the Windows PowerShell profile and `.chezmoiscripts/run_onchange_after_check-wt-fonts.ps1.tmpl` can run.
+3. **Linux repo check**: If `%USERPROFILE%\.local\share\chezmoi` already points to `vimkim/dotfiles`, back up that clone and `%USERPROFILE%\.config\chezmoi\chezmoistate.boltdb` before running `chezmoi init https://github.com/vimkim/dotfiles-windows.git`.
+4. **Windows diff/pager**: On Windows without POSIX `cat`, pass `--use-builtin-diff --no-pager` to `chezmoi diff` and `chezmoi apply --verbose`.
+
 ## Safe workflow
 
 Use the task checkout selected by the agent Git workflow. Edit its sources,
@@ -252,6 +263,7 @@ or optional tool disables only the related integration.
 | Required | Zellij | `Zellij.Zellij` | terminal workspace | `zellij --version` |
 | Required | fzf | `junegunn.fzf` | interactive pickers | `fzf --version` |
 | Required | Starship | `Starship.Starship` | prompt | `starship --version` |
+| Required | Python 3 | `Python.Python.3.12` | shared pickers, listings, Herdr helpers | `py -3 --version` |
 | Recommended | mise | `jdx.mise` | runtime versions | `mise doctor` |
 | Recommended | Atuin | `Atuinsh.Atuin` | shell history | `atuin --version` |
 | Recommended | eza | `eza-community.eza` | listings | `eza --version` |
@@ -260,17 +272,21 @@ or optional tool disables only the related integration.
 | Recommended | ripgrep | `BurntSushi.ripgrep.MSVC` | search | `rg --version` |
 | Recommended | Fastfetch | `Fastfetch-cli.Fastfetch` | interactive banner | `fastfetch --version` |
 | Recommended | lazygit | `JesseDuffield.lazygit` | Git UI | `lazygit --version` |
+| Recommended | Neovim | `Neovim.Neovim` | default `EDITOR` (`dot_gitconfig`, `config.nu`) | `nvim --version` |
 | Optional | Delta | `dandavison.delta` | enhanced Git pager | `delta --version` |
 | Optional | bat | `sharkdp.bat` | highlighted previews | `bat --version` |
 | Optional | GitHub CLI | `GitHub.cli` | GitHub helpers | `gh --version` |
 | Optional | Carapace | `rsteube.Carapace` | enhanced completion | `carapace --version` |
 | Optional | Yazi | `sxyazi.yazi` | file manager | `yazi --version` |
 | Optional | zoxide | `ajeetdsouza.zoxide` | directory jumping | `zoxide --version` |
+| Optional | Herdr | *(manual install)* | terminal multiplexer | `herdr --version` |
 | Optional | PSFzf | PowerShell Gallery | PowerShell fuzzy bindings | `Get-Module -ListAvailable PSFzf` |
 | Optional | oh-my-posh | `JanDeDobbeleer.OhMyPosh` | alternate PowerShell prompt | `oh-my-posh version` |
 
 The repository does not install packages or fonts during apply. Install only the
-features you want, then use exact-target applies. Zellij's two pinned WebAssembly
+features you want, then use exact-target applies (or follow
+[docs/installation.md](docs/installation.md) for initial machine bootstrap and
+Windows Terminal font sources). Zellij's two pinned WebAssembly
 plugins are the exception: chezmoi downloads them from their versioned release
 URLs when the Zellij config directory is applied.
 

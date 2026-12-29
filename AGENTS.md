@@ -43,7 +43,41 @@ Pushes to other branches require a separate explicit request.
 
 If the configured diff command or pager is unavailable, use
 `chezmoi --source <absolute-task-checkout> --use-builtin-diff --no-pager diff --
-<absolute-target>` for review and verification. Do not depend on POSIX `cat`.
+<absolute-target>` for review and verification (and `--use-builtin-diff
+--no-pager` with `chezmoi apply --verbose`). Do not depend on POSIX `cat`.
+
+## Fresh Windows bootstrap
+
+When asked to install this repository on a fresh Windows PC (or migrate a PC
+that previously cloned the Linux `vimkim/dotfiles` repo), read
+`docs/installation.md` first and check these blockers up front before installing
+or applying:
+
+1. **Smart App Control**: Check
+   `HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy\VerifiedAndReputablePolicyState`.
+   If it is `1`, Windows blocks unsigned CLIs (`chezmoi.exe`, `nu.exe`, etc.);
+   stop and ask the user to turn Smart App Control off via Windows Security
+   (`windowsdefender://appbrowser`)—never attempt to bypass Windows security
+   controls.
+2. **PowerShell ExecutionPolicy**: Default Windows PowerShell 5.1 `Restricted`
+   policy blocks `Microsoft.PowerShell_profile.ps1` and
+   `.chezmoiscripts/run_onchange_after_check-wt-fonts.ps1.tmpl`. Set
+   `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force`.
+3. **Existing `%USERPROFILE%\.local\share\chezmoi`**: Inspect `git remote -v`.
+   If it points to `vimkim/dotfiles` (Linux) or has an existing
+   `chezmoistate.boltdb`, ask before replacing and back up the old clone,
+   `chezmoistate.boltdb`, and machine-local configs (`~/.ssh/config`, WT
+   `settings.json`) first.
+4. **Scope & approval**: Confirm package tier (Required / Recommended / Optional
+   / `Neovim.Neovim`), whether to install downloadable Windows Terminal fonts,
+   and whether to apply agent `modify_*` configs (`agy`, `codex`, `claude`). The
+   single-file apply restriction governs day-to-day edits; an explicitly approved
+   fresh bootstrap or migration may perform an initial full apply after
+   reviewing pre-existing target diffs and creating backups.
+5. **Post-WinGet `PATH`**: Refresh `$env:Path` from the Machine and User
+   registry values in subsequent commands so newly installed tools (`git`,
+   `python`, `nu`, `chezmoi`, etc.) resolve immediately. Watch for UAC prompts
+   on installers such as `Git.Git`, `Neovim.Neovim`, and `Nushell.Nushell`.
 
 ## Guidance sources
 
@@ -71,6 +105,8 @@ startup behavior with the actual application.
 
 ## Context
 
+- For fresh Windows installation, migration, font sources, and troubleshooting,
+  read `docs/installation.md`.
 - Before codebase exploration, read `docs/agents/domain.md`.
 - For specs, tickets, or triage, use GitHub Issues in `vimkim/dotfiles-windows`;
   first read `docs/agents/issue-tracker.md`.
