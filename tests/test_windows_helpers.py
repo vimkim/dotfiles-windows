@@ -785,7 +785,7 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertIn("VER=OLD_MISE", initial_out)
 
         mise_nu = (config / "mise.nu").read_text(encoding="utf-8")
-        self.assertIn("safe-hook-v1", mise_nu)
+        self.assertIn("safe-hook-v2", mise_nu)
         self.assertIn("def mise-resolve-exe []", mise_nu)
         self.assertIn("which -a mise", mise_nu)
         self.assertIn("if $exe == null { return }", mise_nu)
@@ -819,6 +819,98 @@ class WindowsHelperTests(unittest.TestCase):
         missing = self.run_command([NU, "--no-config-file", "-c", missing_code], extra={**base_extra, "PATH": missing_path})
         self.assertEqual(self.success(missing), "HOOK_OK")
         self.assertEqual(missing.stderr, "")
+
+    def test_nushell_mise_cache_preserves_live_path_and_isolates_activation(self):
+        task_home = self.root / "mise path home"
+        config = task_home / "AppData/Roaming/nushell"
+        config.mkdir(parents=True)
+        for name in ["env.nu", "config.nu", "alias.nu", "eza.nu"]:
+            shutil.copyfile(REPO / "AppData/Roaming/nushell" / name, config / name)
+
+        mise_bin = self.root / "mise_path_bin"
+        initial_dir = self.root / "initial_only_dir"
+        later_dir = self.root / "later_only_dir"
+        fake_shims = self.root / "mise" / "shims"
+        for d in (mise_bin, initial_dir, later_dir, fake_shims):
+            d.mkdir(parents=True)
+
+        mise_cmd = mise_bin / "mise.cmd"
+        mise_cmd_escaped = str(mise_cmd).replace("\\", "\\\\")
+        mock_script = self.root / "mock_mise_path.py"
+        mock_script.write_text(
+            "import os, sys\n"
+            "args = sys.argv[1:]\n"
+            "if args == ['activate', 'nu']:\n"
+            "    leaked = [k for k in ('__MISE_DIFF', '__MISE_SESSION', '__MISE_ORIG_PATH', 'MISE_SHELL') if k in os.environ]\n"
+            "    if leaked:\n"
+            "        sys.stderr.write('LEAKED=' + ','.join(leaked) + '\\n')\n"
+            "        sys.exit(9)\n"
+            "    cur_path = os.environ.get('PATH', '')\n"
+            f"    shims = {str(fake_shims)!r}\n"
+            f"    hardcoded = {mise_cmd_escaped!r}\n"
+            "    print('def \"parse vars\" [] {')\n"
+            "    print('  $in | from csv --noheaders --no-infer | rename \\'op\\' \\'name\\' \\'value\\'')\n"
+            "    print('}')\n"
+            "    print('export-env {')\n"
+            "    print(f\"  $env.__MISE_ORIG_PATH = r#'{cur_path}'#\")\n"
+            "    print(f\"$env.Path = (r#'{shims};{cur_path}'# | split row (char esep))\")\n"
+            "    print('}')\n"
+            "    print('def --env mise_hook [] {')\n"
+            "    print(f'  ^\"{hardcoded}\" hook-env -s nu')\n"
+            "    print('    | parse vars')\n"
+            "    print('}')\n"
+            "else:\n"
+            "    sys.exit(0)\n",
+            encoding="utf-8",
+        )
+        mise_cmd.write_text(
+            f'@echo off\n"{sys.executable}" -X utf8 "{mock_script}" %*\n',
+            encoding="utf-8",
+        )
+
+        base_extra = {
+            "USERPROFILE": str(task_home),
+            "HOME": str(task_home),
+            "APPDATA": str(task_home / "AppData/Roaming"),
+            "LOCALAPPDATA": str(task_home / "AppData/Local"),
+            "HERDR_ENV": "",
+        }
+        cmd = [
+            NU,
+            "--env-config", str(config / "env.nu"),
+            "--config", str(config / "config.nu"),
+        ]
+
+        # Cold run with stale inherited __MISE_* vars and initial_dir on PATH.
+        cold_path = os.pathsep.join([str(mise_bin), str(initial_dir), str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")])
+        cold = self.run_command(
+            [*cmd, "-c", 'print "COLD_OK"'],
+            extra={**base_extra, "PATH": cold_path, "__MISE_DIFF": "stale", "__MISE_SESSION": "stale"},
+        )
+        self.assertEqual(self.success(cold), "COLD_OK")
+        self.assertEqual(cold.stderr, "")
+
+        mise_nu = (config / "mise.nu").read_text(encoding="utf-8")
+        self.assertIn("safe-hook-v2", mise_nu)
+        self.assertNotIn(str(initial_dir), mise_nu)
+        self.assertIn("$env.__MISE_ORIG_PATH = ($current_path | str join (char esep))", mise_nu)
+        self.assertIn(json.dumps(str(fake_shims), ensure_ascii=False), mise_nu)
+
+        # Warm cache-hit run with a different PATH (later_dir present, initial_dir absent).
+        warm_path = os.pathsep.join([str(mise_bin), str(later_dir), str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")])
+        later_lit = json.dumps(str(later_dir), ensure_ascii=False)
+        initial_lit = json.dumps(str(initial_dir), ensure_ascii=False)
+        shims_lit = json.dumps(str(fake_shims), ensure_ascii=False)
+        inspect_code = (
+            f"let has_later = ($env.PATH | any {{|p| ($p | str lowercase) == ({later_lit} | str lowercase) }}); "
+            f"let has_initial = ($env.PATH | any {{|p| ($p | str lowercase) == ({initial_lit} | str lowercase) }}); "
+            f"let shims_count = ($env.PATH | where {{|p| ($p | str lowercase) == ({shims_lit} | str lowercase) }} | length); "
+            f"let orig_has_later = (($env.__MISE_ORIG_PATH? | default '' | str lowercase) | str contains ({later_lit} | str lowercase)); "
+            "print $'later=($has_later) initial=($has_initial) shims=($shims_count) orig_later=($orig_has_later)'"
+        )
+        warm = self.run_command([*cmd, "-c", inspect_code], extra={**base_extra, "PATH": warm_path})
+        self.assertEqual(self.success(warm), "later=true initial=false shims=1 orig_later=true")
+        self.assertEqual(warm.stderr, "")
 
     def test_nushell_init_cache_skips_regeneration_and_invalidates(self):
         task_home = self.root / "cache home"

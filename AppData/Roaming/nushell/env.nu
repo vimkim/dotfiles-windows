@@ -81,6 +81,44 @@ def patch-mise-init [script: string] {
     $script
   }
 
+  # Avoid baking a stale PATH snapshot into cached mise.nu: compute
+  # __MISE_ORIG_PATH and any prepended mise directories (e.g. shims) from the
+  # live shell PATH at `use` time instead.
+  let path_pair_pattern = r##'(?m)^[ \t]*\$env\.__MISE_ORIG_PATH = r#+'([^']*)'#+\r?\n[ \t]*\$env\.(?:PATH|Path) = \(r#+'([^']*)'#+ \| split row \(char esep\)\)'##
+  let pair = ($script | parse --regex $path_pair_pattern | get 0?)
+  let script = if $pair != null {
+    let orig_lower = ($pair.capture0 | split row (char esep) | each {|p| $p | str lowercase })
+    let added = (
+      $pair.capture1
+      | split row (char esep)
+      | where {|p|
+        if ($p | is-empty) {
+          false
+        } else {
+          let low = ($p | str lowercase)
+          (not ($orig_lower | any {|o| $o == $low })) or ($low | str ends-with '\mise\shims') or ($low | str ends-with '/mise/shims')
+        }
+      }
+      | uniq
+    )
+    let dynamic_block = if ($added | is-empty) {
+      '  $$env.__MISE_ORIG_PATH = ($$env.PATH? | default [] | str join (char esep))'
+    } else {
+      let added_lit = ($added | to json -r | str replace --all '$' '$$')
+      [
+        '  let current_path = ($$env.PATH? | default [])'
+        '  $$env.__MISE_ORIG_PATH = ($$current_path | str join (char esep))'
+        $'  let mise_prepend = ($added_lit)'
+        '  let mise_prepend_lower = ($$mise_prepend | each {|p| $$p | str lowercase })'
+        '  $$env.PATH = ($$mise_prepend | append ($$current_path | where {|p| ($$p | str lowercase) not-in $$mise_prepend_lower }))'
+      ] | str join (char nl)
+    }
+    $script | str replace --regex $path_pair_pattern $dynamic_block
+  } else {
+    let orig_only_pattern = r##'(?m)^[ \t]*\$env\.__MISE_ORIG_PATH = r#+'[^']*'#+'##
+    $script | str replace --regex $orig_only_pattern '  $$env.__MISE_ORIG_PATH = ($$env.PATH? | default [] | str join (char esep))'
+  }
+
   let hook_pattern = r#'(?s)def --env mise_hook \[\] \{\r?\n(.*?)\r?\n\}'#
   let hook_body = ($script | parse --regex $hook_pattern | get 0?.capture0?)
   if $hook_body == null {
@@ -126,8 +164,11 @@ def patch-mise-init [script: string] {
 }
 
 let mise_path = ($nu.default-config-dir | path join "mise.nu")
-sync-init-cache "mise" $mise_path --extra "safe-hook-v1" {||
-  let result = (do { ^mise activate nu } | complete)
+sync-init-cache "mise" $mise_path --extra "safe-hook-v2" {||
+  let result = (do {
+    hide-env -i __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH MISE_SHELL
+    ^mise activate nu
+  } | complete)
   if $result.exit_code == 0 {
     patch-mise-init $result.stdout
   } else { null }
