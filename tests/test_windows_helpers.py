@@ -683,6 +683,143 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual(failed.stderr, "")
         self.assertEqual((config / "mise.nu").read_text(encoding="utf-8"), "")
 
+    def test_nushell_mise_hook_handles_moved_or_missing_binary(self):
+        task_home = self.root / "mise move home"
+        config = task_home / "AppData/Roaming/nushell"
+        config.mkdir(parents=True)
+        for name in ["env.nu", "config.nu", "alias.nu", "eza.nu"]:
+            shutil.copyfile(REPO / "AppData/Roaming/nushell" / name, config / name)
+
+        old_mise_bin = self.root / "old_mise_bin"
+        new_mise_bin = self.root / "new_mise_bin"
+        old_mise_bin.mkdir()
+        new_mise_bin.mkdir()
+
+        old_cmd = old_mise_bin / "mise.cmd"
+        old_cmd_escaped = str(old_cmd).replace("\\", "\\\\")
+        mock_script = self.root / "mock_mise_hook.py"
+        mock_script.write_text(
+            "import sys\n"
+            "label = sys.argv[1]\n"
+            "args = sys.argv[2:]\n"
+            "exe = sys.argv[0]\n"
+            "if args == ['activate', 'nu']:\n"
+            f"    hardcoded = {old_cmd_escaped!r}\n"
+            "    print(\n"
+            "        'def \"parse vars\" [] {\\n'\n"
+            "        '  $in | from csv --noheaders --no-infer | rename \\'op\\' \\'name\\' \\'value\\'\\n'\n"
+            "        '}\\n'\n"
+            "        'def --env \"update-env\" [] {\\n'\n"
+            "        '  for $var in $in {\\n'\n"
+            "        '    if $var.op == \"set\" {\\n'\n"
+            "        '      load-env {($var.name): $var.value}\\n'\n"
+            "        '    }\\n'\n"
+            "        '  }\\n'\n"
+            "        '}\\n'\n"
+            "        'def --env add-hook [field: cell-path new_hook: any] {\\n'\n"
+            "        '  let field = $field | split cell-path | update optional true | into cell-path\\n'\n"
+            "        '  let old_config = $env.config? | default {}\\n'\n"
+            "        '  let old_hooks = $old_config | get $field | default []\\n'\n"
+            "        '  $env.config = ($old_config | upsert $field ($old_hooks ++ [$new_hook]))\\n'\n"
+            "        '}\\n'\n"
+            "        'export-env {\\n'\n"
+            "        '  $env.MISE_SHELL = \"nu\"\\n'\n"
+            "        '  let mise_hook = { condition: { \"MISE_SHELL\" in $env }, code: { mise_hook } }\\n'\n"
+            "        '  add-hook hooks.pre_prompt $mise_hook\\n'\n"
+            "        '}\\n'\n"
+            "        'export def --env --wrapped main [command?: string, ...rest: string] {\\n'\n"
+            "        '  if ($command == null) {\\n'\n"
+            "        f'    ^\"{hardcoded}\"\\n'\n"
+            "        '  } else {\\n'\n"
+            "        f'    ^\"{hardcoded}\" $command ...$rest\\n'\n"
+            "        '  }\\n'\n"
+            "        '}\\n'\n"
+            "        'def --env mise_hook [] {\\n'\n"
+            "        f'  ^\"{hardcoded}\" hook-env -s nu\\n'\n"
+            "        '    | parse vars\\n'\n"
+            "        '    | update-env\\n'\n"
+            "        '}'\n"
+            "    )\n"
+            "elif args == ['hook-env', '-s', 'nu']:\n"
+            "    print(f'set,MOCK_MISE_SOURCE,{label}')\n"
+            "elif args == ['--version']:\n"
+            "    print(f'{label}_MISE')\n"
+            "else:\n"
+            "    sys.exit(2)\n",
+            encoding="utf-8",
+        )
+        old_cmd.write_text(
+            f'@echo off\n"{sys.executable}" -X utf8 "{mock_script}" OLD %*\n',
+            encoding="utf-8",
+        )
+        (new_mise_bin / "mise.cmd").write_text(
+            f'@echo off\n"{sys.executable}" -X utf8 "{mock_script}" NEW %*\n',
+            encoding="utf-8",
+        )
+
+        base_extra = {
+            "USERPROFILE": str(task_home),
+            "HOME": str(task_home),
+            "APPDATA": str(task_home / "AppData/Roaming"),
+            "LOCALAPPDATA": str(task_home / "AppData/Local"),
+            "HERDR_ENV": "",
+        }
+        old_path = os.pathsep.join([str(old_mise_bin), str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")])
+        cmd = [
+            NU,
+            "--env-config", str(config / "env.nu"),
+            "--config", str(config / "config.nu"),
+        ]
+
+        # Generate mise.nu while old_mise_bin is present, then verify initial hook and command.
+        initial_code = (
+            "let hook = ($env.config.hooks.pre_prompt | last); "
+            "do --env $hook.code; "
+            "print $'SOURCE=($env.MOCK_MISE_SOURCE?)'; "
+            "print $'VER=(mise --version)'"
+        )
+        initial = self.run_command([*cmd, "-c", initial_code], extra={**base_extra, "PATH": old_path})
+        initial_out = self.success(initial)
+        self.assertEqual(initial.stderr, "")
+        self.assertIn("SOURCE=OLD", initial_out)
+        self.assertIn("VER=OLD_MISE", initial_out)
+
+        mise_nu = (config / "mise.nu").read_text(encoding="utf-8")
+        self.assertIn("safe-hook-v1", mise_nu)
+        self.assertIn("def mise-resolve-exe []", mise_nu)
+        self.assertIn("which -a mise", mise_nu)
+        self.assertIn("if $exe == null { return }", mise_nu)
+
+        # Case A: old binary removed mid-session while a replacement exists on PATH.
+        # `use` loads the already-generated mise.nu into memory (without re-running env.nu).
+        moved_path = os.pathsep.join([str(new_mise_bin), str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")])
+        moved_code = (
+            f"use {str(config / 'mise.nu')!r}; "
+            f"rm --force {str(old_cmd)!r}; "
+            "let hook = ($env.config.hooks.pre_prompt | last); "
+            "do --env $hook.code; "
+            "print $'SOURCE=($env.MOCK_MISE_SOURCE?)'; "
+            "print $'VER=(mise --version)'"
+        )
+        moved = self.run_command([NU, "--no-config-file", "-c", moved_code], extra={**base_extra, "PATH": moved_path})
+        moved_out = self.success(moved)
+        self.assertEqual(moved.stderr, "")
+        self.assertIn("SOURCE=NEW", moved_out)
+        self.assertIn("VER=NEW_MISE", moved_out)
+
+        # Case B: old binary removed mid-session with no replacement on PATH.
+        # Verify the hook exits quietly with no error.
+        missing_path = os.pathsep.join([str(Path(NU).parent), str(Path(os.environ["WINDIR"]) / "System32")])
+        missing_code = (
+            f"use {str(config / 'mise.nu')!r}; "
+            "let hook = ($env.config.hooks.pre_prompt | last); "
+            "do --env $hook.code; "
+            "print 'HOOK_OK'"
+        )
+        missing = self.run_command([NU, "--no-config-file", "-c", missing_code], extra={**base_extra, "PATH": missing_path})
+        self.assertEqual(self.success(missing), "HOOK_OK")
+        self.assertEqual(missing.stderr, "")
+
     def test_nushell_init_cache_skips_regeneration_and_invalidates(self):
         task_home = self.root / "cache home"
         config = task_home / "AppData/Roaming/nushell"

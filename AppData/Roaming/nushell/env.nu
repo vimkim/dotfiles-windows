@@ -71,18 +71,65 @@ def sync-init-cache [
   }
 }
 
+def patch-mise-init [script: string] {
+  # Nushell 0.118+ keeps `from csv` fields as strings by default and
+  # deprecates `--no-infer`; drop it until mise ships the 0.118 fix.
+  let ver = (version)
+  let script = if (($ver.major? | default 0) > 0) or (($ver.minor? | default 0) >= 118) {
+    $script | str replace --all "from csv --noheaders --no-infer" "from csv --noheaders"
+  } else {
+    $script
+  }
+
+  let hook_pattern = r#'(?s)def --env mise_hook \[\] \{\r?\n(.*?)\r?\n\}'#
+  let hook_body = ($script | parse --regex $hook_pattern | get 0?.capture0?)
+  if $hook_body == null {
+    return $script
+  }
+  let hook_exe = (
+    $hook_body
+    | parse --regex r#'\^("[^"]+"|'[^']+')\s+hook-env\b'#
+    | get 0?.capture0?
+  )
+  if $hook_exe == null {
+    return $script
+  }
+
+  let hardcoded = $"^($hook_exe)"
+  let helper = ([
+    'def mise-resolve-exe [] {'
+    $'  let preferred = ($hook_exe)'
+    '  if ($preferred | path exists) {'
+    '    $preferred'
+    '  } else {'
+    '    which -a mise | where type == "external" | get 0?.path?'
+    '  }'
+    '}'
+    ''
+  ] | str join (char nl))
+  let hook_replacement = ([
+    'def --env mise_hook [] {'
+    '  let exe = (mise-resolve-exe)'
+    '  if $$exe == null { return }'
+    '  try {'
+    '$1'
+    '  }'
+    '}'
+  ] | str join (char nl))
+  let patched = (
+    $script
+    | str replace --regex $hook_pattern $hook_replacement
+    | str replace --all $"($hardcoded) hook-env" '^$exe hook-env'
+    | str replace --all $hardcoded '^(mise-resolve-exe | default "mise")'
+  )
+  $"($helper)(char nl)($patched)"
+}
+
 let mise_path = ($nu.default-config-dir | path join "mise.nu")
-sync-init-cache "mise" $mise_path {||
+sync-init-cache "mise" $mise_path --extra "safe-hook-v1" {||
   let result = (do { ^mise activate nu } | complete)
   if $result.exit_code == 0 {
-    # Nushell 0.118+ keeps `from csv` fields as strings by default and
-    # deprecates `--no-infer`; drop it until mise ships the 0.118 fix.
-    let ver = (version)
-    if (($ver.major? | default 0) > 0) or (($ver.minor? | default 0) >= 118) {
-      $result.stdout | str replace --all "from csv --noheaders --no-infer" "from csv --noheaders"
-    } else {
-      $result.stdout
-    }
+    patch-mise-init $result.stdout
   } else { null }
 }
 
