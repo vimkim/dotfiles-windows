@@ -56,9 +56,6 @@ FONT_HINTS: dict[str, str] = {
         "Install D2CodingLigature Nerd Font (from Nerd Fonts releases) and "
         "restart Windows Terminal."
     ),
-    "Elice DigitalCoding ver.H": (
-        "Install Elice DigitalCoding ver.H font and restart Windows Terminal."
-    ),
 }
 
 DEFAULT_FONT_HINT = (

@@ -222,7 +222,6 @@ Configured families in Windows Terminal `settings.json`:
 | `Maple Mono NF` | [subframe7536/maple-font](https://github.com/subframe7536/maple-font/releases) (`MapleMono-NF.zip`) | Primary monospace + Nerd Font icons |
 | `Jetendard` | [kuskhan/jetendard](https://github.com/kuskhan/jetendard/releases) (`Jetendard-TTF.zip`) | JetBrainsMono NF + Pretendard Korean glyphs |
 | `D2CodingLigature Nerd Font Propo` | [ryanoasis/nerd-fonts](https://github.com/ryanoasis/nerd-fonts/releases) (`D2Coding.zip`) | **Version note**: Nerd Fonts v3.5+ renamed this family to `D2KodingLigature Nerd Font Propo` (with `K`); Nerd Fonts v3.4.0 ships `D2CodingLigature Nerd Font Propo`. |
-| `Elice DigitalCoding ver.H` | [Elice Brand](https://elice.io/en/elice/brand#elice_digital_coding) / Noonnu / SandollCloud | Manual download (not hosted on GitHub releases) |
 | `Flog Symbols` | [rbong/flog-symbols](https://github.com/rbong/flog-symbols/raw/main/FlogSymbols.ttf) | Required for lazygit detailed commit graph (`U+F5D0..U+F60D`); DirectWrite family name includes a space (`Flog Symbols`, not `FlogSymbols`) |
 
 Per-user installation without admin rights copies `.ttf` files into
