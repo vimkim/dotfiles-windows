@@ -108,6 +108,14 @@ Shared Antigravity CLI configuration is managed natively on Windows:
 
 ## Herdr
 
+> New Windows setups now use **`herdr-core` (`hc`)** instead of the legacy
+> `herdr` TUI: install natively on Windows x64 with
+> `powershell -ExecutionPolicy Bypass -c "irm https://releases.herdr.dev/core/install.ps1 | iex"`
+> (no admin needed; installs `herdr-core.exe`, bundled `conpty.dll`, and `hc.exe`
+> into `%LOCALAPPDATA%\Programs\herdr-core`; update with `hc update`). The
+> `AppData/Roaming/herdr/config.toml` and `herdr_*.py` / `herdr.nu` integration
+> below is retained for legacy `herdr` TUI sessions.
+
 The Linux Herdr keybindings, Catppuccin theme, default sidebar (`sidebar_max_width = 48`),
 in-app toasts (`[ui.toast] delivery = "herdr"`), attention navigation, location copy popup,
 and event-driven tab agent indicators are ported to native Windows. New panes still use
@@ -279,7 +287,7 @@ or optional tool disables only the related integration.
 | Optional | Carapace | `rsteube.Carapace` | enhanced completion | `carapace --version` |
 | Optional | Yazi | `sxyazi.yazi` | file manager | `yazi --version` |
 | Optional | zoxide | `ajeetdsouza.zoxide` | directory jumping | `zoxide --version` |
-| Optional | Herdr | `irm https://herdr.dev/install.ps1 \| iex` | terminal multiplexer | `herdr --version` |
+| Optional | herdr-core (`hc`) | `irm https://releases.herdr.dev/core/install.ps1 \| iex` | terminal runtime (replaces legacy `herdr`) | `herdr-core --version` |
 | Optional | PSFzf | PowerShell Gallery | PowerShell fuzzy bindings | `Get-Module -ListAvailable PSFzf` |
 | Optional | oh-my-posh | `JanDeDobbeleer.OhMyPosh` | alternate PowerShell prompt | `oh-my-posh version` |
 

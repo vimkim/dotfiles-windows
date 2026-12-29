@@ -217,7 +217,14 @@ class DotfilesDoctorTests(unittest.TestCase):
         self.assertEqual(by_name_missing["python"]["status"], "err")
         self.assertEqual(by_name_missing["lazygit"]["status"], "warn")
         self.assertEqual(by_name_missing["bat"]["status"], "info")
-        self.assertIn("herdr.dev/install.ps1", by_name_missing["herdr"]["hint"])
+        self.assertIn("releases.herdr.dev/core/install.ps1", by_name_missing["herdr-core"]["hint"])
+
+        hc_only = dotfiles_doctor.check_tools(
+            which_fn=lambda name: "C:\\bin\\hc.exe" if name == "hc" else None,
+            find_python_fn=lambda: None,
+        )
+        hc_check = next(c for c in hc_only if c["name"] == "herdr-core")
+        self.assertEqual(hc_check["status"], "ok")
 
     @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite only")
     def test_directwrite_live_query(self):

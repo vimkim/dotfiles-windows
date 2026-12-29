@@ -98,13 +98,17 @@ TOOL_SPECS: tuple[tuple[str, str, str, str], ...] = (
     ("carapace", "optional", "rsteube.Carapace", "enhanced completion"),
     ("yazi", "optional", "sxyazi.yazi", "file manager"),
     ("zoxide", "optional", "ajeetdsouza.zoxide", "directory jumping"),
-    ("herdr", "optional", "", "terminal multiplexer"),
+    ("herdr-core", "optional", "", "terminal runtime (hc)"),
 )
 
+CUSTOM_TOOL_ALIASES: dict[str, tuple[str, ...]] = {
+    "herdr-core": ("herdr-core", "hc"),
+}
+
 CUSTOM_TOOL_HINTS: dict[str, str] = {
-    "herdr": (
-        'powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex" '
-        "(or curl.exe -fsSLo install.cmd https://herdr.dev/install.cmd && install.cmd)"
+    "herdr-core": (
+        'powershell -ExecutionPolicy Bypass -c "irm https://releases.herdr.dev/core/install.ps1 | iex" '
+        '(or Desktop App: powershell -ExecutionPolicy Bypass -c "irm https://releases.herdr.dev/app/install.ps1 | iex")'
     ),
 }
 
@@ -602,7 +606,16 @@ def check_tools(
     checks: list[dict[str, str]] = []
 
     for name, tier, winget_id, purpose in TOOL_SPECS:
-        resolved = python_resolver() if name == "python" else resolver(name)
+        if name == "python":
+            resolved = python_resolver()
+        elif name in CUSTOM_TOOL_ALIASES:
+            resolved = None
+            for candidate in CUSTOM_TOOL_ALIASES[name]:
+                resolved = resolver(candidate)
+                if resolved:
+                    break
+        else:
+            resolved = resolver(name)
         if resolved:
             checks.append(
                 _make_check(

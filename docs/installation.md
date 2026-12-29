@@ -140,23 +140,19 @@ Notes:
 
   Inside Nushell, run `exec-nu` or restart the terminal.
 - **Tools outside WinGet or with extra steps**:
-  - `herdr`: Optional terminal multiplexer. Install natively on Windows via:
+  - `herdr-core` (`hc`): Preferred optional terminal runtime (replaces legacy `herdr` TUI on new Windows setups). Supports Windows x64 natively—installs `herdr-core.exe`, bundled Microsoft `conpty\conpty.dll`, and links `hc.exe` into `%LOCALAPPDATA%\Programs\herdr-core` (added to user `PATH`, no admin required; live updates via `hc update`):
 
     ```powershell
-    powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"
+    powershell -ExecutionPolicy Bypass -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
     ```
 
-    Fallback when endpoint security blocks `iex` (from `cmd`):
-
-    ```cmd
-    curl.exe -fsSLo install.cmd https://herdr.dev/install.cmd && install.cmd && del install.cmd
-    ```
-
-    Desktop app bundle (includes `herdr-core`):
+    Optional Herdr Desktop App bundle (automatically installs/manages `herdr-core`):
 
     ```powershell
-    powershell -c "irm https://releases.herdr.dev/app/install.ps1 | iex"
+    powershell -ExecutionPolicy Bypass -c "irm https://releases.herdr.dev/app/install.ps1 | iex"
     ```
+
+    *(Note: Templates or quoted shell commands inside `herdr-core` may need `sh` on `PATH`, such as from Git for Windows. The repository retains legacy `AppData/Roaming/herdr/config.toml` and `dot_local/bin/herdr_*.py` helpers for classic `herdr` TUI compatibility.)*
 
   - `diffnav`: Optional diff pager used by `dn`; falls back to `less` when absent.
   - `mise` runtimes: `dot_config/mise/config.toml` declares `go`, `node`,
