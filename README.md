@@ -14,7 +14,7 @@ and troubleshooting guide. Quick pre-flight summary:
 1. **Smart App Control**: Verify `HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy\VerifiedAndReputablePolicyState` is `0`; when `1`, Windows blocks unsigned CLIs such as `chezmoi.exe` and `nu.exe`.
 2. **PowerShell ExecutionPolicy**: Run `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force` so the Windows PowerShell profile and `.chezmoiscripts/run_onchange_after_check-wt-fonts.ps1.tmpl` can run.
 3. **Linux repo check**: If `%USERPROFILE%\.local\share\chezmoi` already points to `vimkim/dotfiles`, back up that clone and `%USERPROFILE%\.config\chezmoi\chezmoistate.boltdb` before running `chezmoi init https://github.com/vimkim/dotfiles-windows.git`.
-4. **Windows diff/pager**: On Windows without POSIX `cat`, pass `--use-builtin-diff --no-pager` to `chezmoi diff` and `chezmoi apply --verbose`.
+4. **Windows diff/pager**: `.chezmoi.toml.tmpl` sets `pager = ""` and `[diff] pager = ""` on `chezmoi init` so Windows never invokes POSIX `cat`. If an older `chezmoi.toml` overrides this, pass `--use-builtin-diff --no-pager` to `chezmoi diff` and `chezmoi apply --verbose`.
 
 ## Safe workflow
 
@@ -44,7 +44,7 @@ Common source-to-target mappings:
 | `AppData/Roaming/zellij/config` | `%APPDATA%\zellij\config` |
 | `Documents/PowerShell` | `%USERPROFILE%\Documents\PowerShell` |
 | `dot_config` | `%USERPROFILE%\.config` |
-| `dot_gitconfig` | `%USERPROFILE%\.gitconfig` |
+| `modify_dot_gitconfig` | `%USERPROFILE%\.gitconfig` (preserves Windows `gh auth setup-git` helpers) |
 | `dot_wezterm.lua` | `%USERPROFILE%\.wezterm.lua` |
 
 ## Agent guidance
@@ -272,14 +272,14 @@ or optional tool disables only the related integration.
 | Recommended | ripgrep | `BurntSushi.ripgrep.MSVC` | search | `rg --version` |
 | Recommended | Fastfetch | `Fastfetch-cli.Fastfetch` | interactive banner | `fastfetch --version` |
 | Recommended | lazygit | `JesseDuffield.lazygit` | Git UI | `lazygit --version` |
-| Recommended | Neovim | `Neovim.Neovim` | default `EDITOR` (`dot_gitconfig`, `config.nu`) | `nvim --version` |
+| Recommended | Neovim | `Neovim.Neovim` | default `EDITOR` (`modify_dot_gitconfig`, `config.nu`) | `nvim --version` |
 | Optional | Delta | `dandavison.delta` | enhanced Git pager | `delta --version` |
 | Optional | bat | `sharkdp.bat` | highlighted previews | `bat --version` |
 | Optional | GitHub CLI | `GitHub.cli` | GitHub helpers | `gh --version` |
 | Optional | Carapace | `rsteube.Carapace` | enhanced completion | `carapace --version` |
 | Optional | Yazi | `sxyazi.yazi` | file manager | `yazi --version` |
 | Optional | zoxide | `ajeetdsouza.zoxide` | directory jumping | `zoxide --version` |
-| Optional | Herdr | *(manual install)* | terminal multiplexer | `herdr --version` |
+| Optional | Herdr | `irm https://herdr.dev/install.ps1 \| iex` | terminal multiplexer | `herdr --version` |
 | Optional | PSFzf | PowerShell Gallery | PowerShell fuzzy bindings | `Get-Module -ListAvailable PSFzf` |
 | Optional | oh-my-posh | `JanDeDobbeleer.OhMyPosh` | alternate PowerShell prompt | `oh-my-posh version` |
 

@@ -185,5 +185,98 @@ class ChezmoiModifyClaudeSettingsTest(_ChezmoiModifyTestBase):
         self.assertEqual(self.target.read_text(encoding="utf-8"), compact)
 
 
+class ChezmoiModifyGitconfigTest(_ChezmoiModifyTestBase):
+    source_rel = "modify_dot_gitconfig"
+    target_rel = ".gitconfig"
+
+    def test_fresh_install_writes_base_gitconfig(self) -> None:
+        res = self.run_chezmoi("apply")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        content = self.target.read_text(encoding="utf-8")
+        self.assertIn("username = vimkim", content)
+        self.assertIn("autocrlf = input", content)
+        self.assertNotIn("helper =", content)
+        diff = self.run_chezmoi("diff", "--", str(self.target))
+        self.assertEqual(diff.returncode, 0, diff.stderr)
+        self.assertEqual(diff.stdout, "")
+
+    def test_preserves_windows_gh_credential_helpers_without_drift(self) -> None:
+        existing = (
+            "[user]\n"
+            "\temail = kimdhyungg@gmail.com\n"
+            "\tname = Daehyun Kim\n"
+            '[credential "https://github.com"]\n'
+            "\tusername = vimkim\n"
+            "\thelper = \n"
+            "\thelper = !'C:\\Program Files\\GitHub CLI\\gh.exe' auth git-credential\n"
+            '[credential "https://gist.github.com"]\n'
+            "\thelper = \n"
+            "\thelper = !'C:\\Program Files\\GitHub CLI\\gh.exe' auth git-credential\n"
+        )
+        self.target.write_text(existing, encoding="utf-8")
+        res = self.run_chezmoi("apply", "--", str(self.target))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        updated = self.target.read_text(encoding="utf-8")
+        self.assertIn("!'C:\\Program Files\\GitHub CLI\\gh.exe' auth git-credential", updated)
+        self.assertIn('[credential "https://gist.github.com"]', updated)
+        diff = self.run_chezmoi("diff", "--", str(self.target))
+        self.assertEqual(diff.returncode, 0, diff.stderr)
+        self.assertEqual(diff.stdout, "")
+
+    def test_strips_legacy_linuxbrew_credential_helpers(self) -> None:
+        existing = (
+            '[credential "https://github.com"]\n'
+            "\thelper = \n"
+            "\thelper = !/home/linuxbrew/.linuxbrew/bin/gh auth git-credential\n"
+            '[credential "https://gist.github.com"]\n'
+            "\thelper = \n"
+            "\thelper = !/home/linuxbrew/.linuxbrew/bin/gh auth git-credential\n"
+        )
+        self.target.write_text(existing, encoding="utf-8")
+        res = self.run_chezmoi("apply", "--", str(self.target))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        updated = self.target.read_text(encoding="utf-8")
+        self.assertNotIn("linuxbrew", updated)
+        self.assertNotIn("helper =", updated)
+        self.assertNotIn('[credential "https://gist.github.com"]', updated)
+
+
+@unittest.skipUnless(CHEZMOI, "chezmoi required")
+class ChezmoiConfigTemplateTest(unittest.TestCase):
+    def test_init_renders_windows_pager_config_without_cat(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="chezmoi-cfg-") as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            dest = root / "dest"
+            source.mkdir()
+            dest.mkdir()
+            shutil.copy2(ROOT / ".chezmoi.toml.tmpl", source / ".chezmoi.toml.tmpl")
+            cfg_path = root / "chezmoi.toml"
+            res = subprocess.run(
+                [
+                    CHEZMOI,
+                    "--source",
+                    str(source),
+                    "--destination",
+                    str(dest),
+                    "--config",
+                    str(cfg_path),
+                    "--persistent-state",
+                    str(root / "state.boltdb"),
+                    "--cache",
+                    str(root / "cache"),
+                    "init",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            parsed = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+            self.assertEqual(parsed["pager"], "")
+            self.assertEqual(parsed["diff"]["pager"], "")
+
+
 if __name__ == "__main__":
     unittest.main()

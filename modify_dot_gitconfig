@@ -1,0 +1,63 @@
+{{/* chezmoi:modify-template */}}
+{{- $raw := replace "\r\n" "\n" (trimPrefix "\ufeff" .chezmoi.stdin) -}}
+{{- $lines := splitList "\n" $raw -}}
+{{- $section := "" -}}
+{{- $ghHelpers := list -}}
+{{- $gistHelpers := list -}}
+{{- range $line := $lines -}}
+{{-   $trimmed := trim $line -}}
+{{-   if and (hasPrefix "[" $trimmed) (hasSuffix "]" $trimmed) -}}
+{{-     $section = lower $trimmed -}}
+{{-   else if regexMatch "^helper\\s*=" $trimmed -}}
+{{-     if not (or (contains "/home/linuxbrew/" $trimmed) (contains "/usr/bin/" $trimmed) (contains "/usr/local/" $trimmed)) -}}
+{{-       if eq $section "[credential \"https://github.com\"]" -}}
+{{-         $ghHelpers = append $ghHelpers (printf "\t%s" (regexReplaceAll "^[ \t]+" $line "")) -}}
+{{-       else if eq $section "[credential \"https://gist.github.com\"]" -}}
+{{-         $gistHelpers = append $gistHelpers (printf "\t%s" (regexReplaceAll "^[ \t]+" $line "")) -}}
+{{-       end -}}
+{{-     end -}}
+{{-   end -}}
+{{- end -}}
+{{- $hasGhCmd := false -}}
+{{- range $h := $ghHelpers -}}
+{{-   if regexMatch "^\\s*helper\\s*=\\s*\\S+" $h -}}{{- $hasGhCmd = true -}}{{- end -}}
+{{- end -}}
+{{- $hasGistCmd := false -}}
+{{- range $h := $gistHelpers -}}
+{{-   if regexMatch "^\\s*helper\\s*=\\s*\\S+" $h -}}{{- $hasGistCmd = true -}}{{- end -}}
+{{- end -}}
+[user]
+	email = kimdhyungg@gmail.com
+	name = Daehyun Kim
+[init]
+	defaultBranch = main
+[core]
+	autocrlf = input
+	editor = nvim
+[color]
+	ui = true
+[commit]
+	verbose = true
+[diff]
+	tool = nvimdiff
+[merge]
+	conflictStyle = zdiff3
+	tool = nvimdiff
+[difftool "nvimdiff"]
+	cmd = nvim -d \"$LOCAL\" \"$REMOTE\"
+[mergetool "nvimdiff"]
+	cmd = nvim -d \"$LOCAL\" \"$BASE\" \"$REMOTE\" \"$MERGED\"
+	trustExitCode = false
+[credential "https://github.com"]
+	username = vimkim
+{{- if $hasGhCmd }}
+{{-   range $h := $ghHelpers }}
+{{ $h }}
+{{-   end }}
+{{- end }}
+{{- if $hasGistCmd }}
+[credential "https://gist.github.com"]
+{{-   range $h := $gistHelpers }}
+{{ $h }}
+{{-   end }}
+{{- end }}

@@ -25,6 +25,7 @@ config.default_prog = { "wsl.exe", "--distribution", "Ubuntu", "--cd", "~" }
 config.font = wezterm.font_with_fallback({
 	{ family = "Maple Mono NF", weight = "Bold" },
 	{ family = "NotoSansM Nerd Font Propo", weight = "Bold" },
+	{ family = "D2KodingLigature Nerd Font Propo", weight = "Bold" },
 	{ family = "D2CodingLigature Nerd Font Propo", weight = "Bold" },
 })
 config.font_size = 12.0

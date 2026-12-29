@@ -50,10 +50,19 @@ FONT_HINTS: dict[str, str] = {
         "Windows Terminal."
     ),
     "Jetendard": (
-        "Install Jetendard font and restart Windows Terminal."
+        "Install Jetendard font (e.g. Jetendard-TTF.zip from "
+        "https://github.com/kuskhan/jetendard/releases) and restart "
+        "Windows Terminal."
+    ),
+    "D2KodingLigature Nerd Font Propo": (
+        "Install D2Coding.zip from Nerd Fonts v3.5+ releases "
+        "(https://github.com/ryanoasis/nerd-fonts/releases) and restart "
+        "Windows Terminal."
     ),
     "D2CodingLigature Nerd Font Propo": (
-        "Install D2CodingLigature Nerd Font (from Nerd Fonts releases) and "
+        "Install D2Coding.zip from Nerd Fonts v3.4.0 releases "
+        "(https://github.com/ryanoasis/nerd-fonts/releases; Nerd Fonts v3.5+ "
+        "renamed this family to 'D2KodingLigature Nerd Font Propo') and "
         "restart Windows Terminal."
     ),
 }
@@ -91,6 +100,13 @@ TOOL_SPECS: tuple[tuple[str, str, str, str], ...] = (
     ("zoxide", "optional", "ajeetdsouza.zoxide", "directory jumping"),
     ("herdr", "optional", "", "terminal multiplexer"),
 )
+
+CUSTOM_TOOL_HINTS: dict[str, str] = {
+    "herdr": (
+        'powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex" '
+        "(or curl.exe -fsSLo install.cmd https://herdr.dev/install.cmd && install.cmd)"
+    ),
+}
 
 TIER_TO_STATUS = {
     "required": "err",
@@ -601,7 +617,7 @@ def check_tools(
             hint = (
                 f"winget install --id {winget_id} --exact"
                 if winget_id
-                else f"Install {name} ({purpose})"
+                else CUSTOM_TOOL_HINTS.get(name, f"Install {name} ({purpose})")
             )
             checks.append(
                 _make_check(

@@ -140,14 +140,29 @@ Notes:
 
   Inside Nushell, run `exec-nu` or restart the terminal.
 - **Tools outside WinGet or with extra steps**:
-  - `herdr`: Optional terminal multiplexer; no WinGet ID is listed in
-    `dotfiles-doctor`. Install separately if used.
+  - `herdr`: Optional terminal multiplexer. Install natively on Windows via:
+
+    ```powershell
+    powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"
+    ```
+
+    Fallback when endpoint security blocks `iex` (from `cmd`):
+
+    ```cmd
+    curl.exe -fsSLo install.cmd https://herdr.dev/install.cmd && install.cmd && del install.cmd
+    ```
+
+    Desktop app bundle (includes `herdr-core`):
+
+    ```powershell
+    powershell -c "irm https://releases.herdr.dev/app/install.ps1 | iex"
+    ```
+
   - `diffnav`: Optional diff pager used by `dn`; falls back to `less` when absent.
   - `mise` runtimes: `dot_config/mise/config.toml` declares `go`, `node`,
     `python`, and `rust = "latest"`. Run `mise install` manually when needed.
-  - `zoxide`: Optional for daily shell use (`config.nu` guards it), but
-    `tests/test_windows_helpers.py` calls `zoxide init nushell` in its alias
-    tests.
+  - `zoxide`: Optional for daily shell use (`config.nu` guards it, and
+    `tests/test_windows_helpers.py` skips `zoxide`-specific tests when absent).
 
 ## 3. Initialize and apply `dotfiles-windows`
 
@@ -157,7 +172,9 @@ Notes:
   in a task worktree and apply one exact absolute target file at a time (never
   `chezmoi apply --force` or broad apply).
 - **Initial bootstrap / approved migration** on a fresh PC:
-  1. Initialize the source directory:
+  1. Initialize the source directory (`.chezmoi.toml.tmpl` writes
+     `pager = ""` and `[diff] pager = ""` to `%USERPROFILE%\.config\chezmoi\chezmoi.toml`
+     so Windows does not invoke POSIX `cat`):
 
      ```powershell
      chezmoi init https://github.com/vimkim/dotfiles-windows.git
@@ -196,15 +213,25 @@ Notes:
     while preserving local sections.
   - `dot_claude/modify_settings.json` merges shared Claude Code permissions and
     defaults while preserving local keys.
+  - **Linux migration cleanup**: Because `modify_*` preserves existing local
+    keys, migrating from the Linux `vimkim/dotfiles` repo can leave Linux-only
+    entries in `~/.claude/settings.json` (such as `bash .../statusline.sh` or
+    `/home/vimkim/gh`) and `~/.codex/config.toml` (`[projects."/home/vimkim/..."]`).
+    Remove those stale Linux entries after applying.
+- **Git credential helpers (`modify_dot_gitconfig`)**:
+  - `modify_dot_gitconfig` preserves native Windows `helper = ...` entries under
+    `[credential "https://github.com"]` and `[credential "https://gist.github.com"]`
+    (such as those written by `gh auth setup-git`) while automatically stripping
+    legacy Linux `/home/linuxbrew/` credential helpers, preventing persistent
+    `MM .gitconfig` drift.
 - **Private SSH hosts**: `dot_ssh/config` contains
   `Include ~/gh/my-remotes/ssh_config` (private repo `vimkim/my-remotes`). Clone
-  it into `%USERPROFILE%\gh\my-remotes` when SSH host aliases are needed.
-- **Username-specific Windows Terminal icon**:
-  `AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json`
-  references `C:\Users\vimkim\AppData\Local\wsl\...\shortcut.ico` in an Ubuntu
-  WSL profile. On machines with a different Windows username (such as
-  `C:\Users\user`), Windows Terminal ignores the missing icon harmlessly unless
-  you customize that profile.
+  it into `%USERPROFILE%\gh\my-remotes` when SSH host aliases are needed:
+
+  ```powershell
+  gh repo clone vimkim/my-remotes "$env:USERPROFILE\gh\my-remotes"
+  ```
+
 - **Zellij plugins**: Applying `AppData\Roaming\zellij\config` automatically
   downloads the two pinned `.wasm` plugins declared in `.chezmoiexternal.toml`
   (`zellij-vertical-tabs.wasm` and `zjstatus.wasm`), requiring network access.
@@ -221,7 +248,7 @@ Configured families in Windows Terminal `settings.json`:
 | --- | --- | --- |
 | `Maple Mono NF` | [subframe7536/maple-font](https://github.com/subframe7536/maple-font/releases) (`MapleMono-NF.zip`) | Primary monospace + Nerd Font icons |
 | `Jetendard` | [kuskhan/jetendard](https://github.com/kuskhan/jetendard/releases) (`Jetendard-TTF.zip`) | JetBrainsMono NF + Pretendard Korean glyphs |
-| `D2CodingLigature Nerd Font Propo` | [ryanoasis/nerd-fonts](https://github.com/ryanoasis/nerd-fonts/releases) (`D2Coding.zip`) | **Version note**: Nerd Fonts v3.5+ renamed this family to `D2KodingLigature Nerd Font Propo` (with `K`); Nerd Fonts v3.4.0 ships `D2CodingLigature Nerd Font Propo`. |
+| `D2KodingLigature Nerd Font Propo` | [ryanoasis/nerd-fonts](https://github.com/ryanoasis/nerd-fonts/releases) (`D2Coding.zip`, v3.5+) | Nerd Fonts v3.5+ renamed `D2CodingLigature Nerd Font Propo` to `D2KodingLigature Nerd Font Propo` (with `K`). Older v3.4.0 installs use `D2CodingLigature Nerd Font Propo`. |
 | `Flog Symbols` | [rbong/flog-symbols](https://github.com/rbong/flog-symbols/raw/main/FlogSymbols.ttf) | Required for lazygit detailed commit graph (`U+F5D0..U+F60D`); DirectWrite family name includes a space (`Flog Symbols`, not `FlogSymbols`) |
 
 Per-user installation without admin rights copies `.ttf` files into
@@ -259,10 +286,9 @@ python -X utf8 -m unittest tests.test_dotfiles_doctor tests.test_windows_helpers
 | Symptom | Cause | Resolution |
 | --- | --- | --- |
 | `Program 'chezmoi.exe' / 'nu.exe' failed to run: An Application Control policy has blocked this file` | Windows Smart App Control is On (`VerifiedAndReputablePolicyState = 1`) | Turn off Smart App Control in Windows Security (`windowsdefender://appbrowser`). |
-| `chezmoi: ... exec: "cat": executable file not found in %PATH%` | `chezmoi diff` or `chezmoi apply --verbose` invoked a pager/diff needing POSIX `cat` | Pass `--use-builtin-diff --no-pager` to `chezmoi`. |
+| `chezmoi: ... exec: "cat": executable file not found in %PATH%` | Legacy `chezmoi.toml` (or missing `chezmoi init`) defaulted `pager` to POSIX `cat` | Run `chezmoi init` to render `.chezmoi.toml.tmpl` (`pager = ""`), or pass `--use-builtin-diff --no-pager`. |
 | `... cannot be loaded because running scripts is disabled on this system` | Default Windows PowerShell 5.1 `ExecutionPolicy` is `Restricted` | Run `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force`. |
 | `dotfiles-doctor` reports missing `python` even though `where python` finds a path | Windows App Installer stub at `...\Microsoft\WindowsApps\python.exe` | Install `Python.Python.3.12` via WinGet and refresh `PATH`. |
-| `dotfiles-doctor --fonts` / `test_directwrite_live_query` warns `D2CodingLigature Nerd Font Propo` is missing after installing `D2Coding.zip` | Nerd Fonts v3.5+ renamed the family to `D2KodingLigature Nerd Font Propo` | Install Nerd Fonts v3.4.0 `D2Coding.zip`, or update `settings.json` if migrating to `D2KodingLigature Nerd Font Propo`. |
-| `Warning: nu::shell::shared_keybindings_name` on Nushell 0.118+ startup | `dot_local/share/atuin/init.nu` defines two keybindings both named `atuin` (`Ctrl+R` and `Up`) | Non-fatal warning; startup still succeeds (`exit 0`), though `tests/test_windows_helpers.py` assertions checking empty `stderr` fail until `init.nu` uses distinct names. |
-| `tests/test_windows_helpers.py` alias tests fail with `FileNotFoundError` for `zoxide` | Test helper calls `zoxide init nushell` unconditionally | Install optional `ajeetdsouza.zoxide` via WinGet before running the full `test_windows_helpers` suite. |
-| `git push` authentication on a fresh PC | GitHub credentials not configured yet | Run `gh auth login` (with `GitHub.cli`) and `gh auth setup-git`, or sign in via Git Credential Manager bundled with `Git.Git`. |
+| `dotfiles-doctor --fonts` warns `D2KodingLigature Nerd Font Propo` is missing after installing older Nerd Fonts | Nerd Fonts v3.4.0 used `D2CodingLigature`; v3.5+ renamed it to `D2KodingLigature` | Install `D2Coding.zip` from Nerd Fonts v3.5+ releases. |
+| `Warning: nu::shell::shared_keybindings_name` on Nushell 0.118+ startup | Stale `~/.local/share/atuin/init.nu` defines two `name: atuin` bindings | Apply `dot_local/share/atuin/init.nu` (which uses distinct `atuin` and `atuin_up_arrow` names). |
+| `git push` authentication on a fresh PC | GitHub credentials not configured yet | Run `gh auth login` (with `GitHub.cli`) and `gh auth setup-git` (`modify_dot_gitconfig` preserves Windows helpers without drift), or sign in via Git Credential Manager bundled with `Git.Git`. |

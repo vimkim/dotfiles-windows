@@ -217,13 +217,18 @@ class DotfilesDoctorTests(unittest.TestCase):
         self.assertEqual(by_name_missing["python"]["status"], "err")
         self.assertEqual(by_name_missing["lazygit"]["status"], "warn")
         self.assertEqual(by_name_missing["bat"]["status"], "info")
+        self.assertIn("herdr.dev/install.ps1", by_name_missing["herdr"]["hint"])
 
     @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite only")
     def test_directwrite_live_query(self):
         with dotfiles_doctor.DirectWriteFontChecker() as dw:
             self.assertTrue(dw.available, dw.error)
+            self.assertTrue(dw.has_family("Segoe UI"))
             self.assertTrue(dw.has_family("Flog Symbols"))
-            self.assertTrue(dw.has_family("D2CodingLigature Nerd Font Propo"))
+            self.assertTrue(
+                dw.has_family("D2KodingLigature Nerd Font Propo")
+                or dw.has_family("D2CodingLigature Nerd Font Propo")
+            )
             self.assertFalse(dw.has_family("FlogSymbols"))
             self.assertFalse(dw.has_family("NonexistentFontFamilyXYZ123"))
 

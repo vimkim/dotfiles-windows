@@ -104,7 +104,7 @@
             "font": 
             {
                 "cellHeight": "1.4",
-                "face": "Maple Mono NF, Jetendard, D2CodingLigature Nerd Font Propo, Flog Symbols",
+                "face": "Maple Mono NF, Jetendard, D2KodingLigature Nerd Font Propo, Flog Symbols",
                 "size": 14
             },
             "intenseTextStyle": "all",
@@ -140,7 +140,6 @@
                 "commandline": "C:\\WINDOWS\\system32\\wsl.exe -d Ubuntu",
                 "guid": "{854b6d96-6669-4162-af3a-51ae4ab06379}",
                 "hidden": false,
-                "icon": "C:\\Users\\vimkim\\AppData\\Local\\wsl\\{f401fa7c-289b-43e0-bb61-6fd67367b3c1}\\shortcut.ico",
                 "name": "Ubuntu",
                 "pathTranslationStyle": "wsl",
                 "startingDirectory": "~",

@@ -1,0 +1,7 @@
+# Native Windows chezmoi defaults: disable the default POSIX `cat` pager
+# so `chezmoi diff` and `chezmoi apply --verbose` work without extra flags
+# and stay AI-agent friendly.
+pager = ""
+
+[diff]
+pager = ""

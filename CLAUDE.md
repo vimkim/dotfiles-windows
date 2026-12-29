@@ -67,13 +67,17 @@ or applying:
    If it points to `vimkim/dotfiles` (Linux) or has an existing
    `chezmoistate.boltdb`, ask before replacing and back up the old clone,
    `chezmoistate.boltdb`, and machine-local configs (`~/.ssh/config`, WT
-   `settings.json`) first.
+   `settings.json`) first. After migrating from Linux dotfiles, remove any
+   stale `/home/...` paths preserved in `~/.claude/settings.json` or
+   `~/.codex/config.toml` by `modify_*` templates.
 4. **Scope & approval**: Confirm package tier (Required / Recommended / Optional
    / `Neovim.Neovim`), whether to install downloadable Windows Terminal fonts,
    and whether to apply agent `modify_*` configs (`agy`, `codex`, `claude`). The
    single-file apply restriction governs day-to-day edits; an explicitly approved
    fresh bootstrap or migration may perform an initial full apply after
-   reviewing pre-existing target diffs and creating backups.
+   reviewing pre-existing target diffs and creating backups. Running
+   `chezmoi init` renders `.chezmoi.toml.tmpl` (`pager = ""` and
+   `[diff] pager = ""`) so Windows does not depend on POSIX `cat`.
 5. **Post-WinGet `PATH`**: Refresh `$env:Path` from the Machine and User
    registry values in subsequent commands so newly installed tools (`git`,
    `python`, `nu`, `chezmoi`, etc.) resolve immediately. Watch for UAC prompts
