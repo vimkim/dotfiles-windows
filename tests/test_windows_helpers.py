@@ -1450,6 +1450,78 @@ class WindowsHelperTests(unittest.TestCase):
                 if payload["has_psfzf"]:
                     self.assertEqual(payload["handlers"].get("Ctrl+t"), "Fzf Provider Select")
 
+    def test_powershell_carapace_integration(self):
+        if shutil.which("carapace", path=self.env["PATH"]) is None:
+            self.skipTest("carapace not installed")
+
+        profile = REPO / "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
+        profile.read_bytes().decode("ascii")
+        escaped_profile = str(profile).replace("'", "''")
+
+        pwsh_code = (
+            "$ProgressPreference = 'SilentlyContinue'\n"
+            f". '{escaped_profile}'\n"
+            f". '{escaped_profile}'\n"
+            "$hasPsReadLine = [bool](Get-Module -Name PSReadLine -ErrorAction SilentlyContinue)\n"
+            "$selectionColor = if ($hasPsReadLine) { (Get-PSReadLineOption).SelectionColor } else { '' }\n"
+            "$carapaceBinCount = @(($env:Path -split ';') | Where-Object { $_ -imatch 'carapace[/\\\\]bin' }).Count\n"
+            "$matches = @((TabExpansion2 -inputScript 'git sw' -cursorColumn 6).CompletionMatches | "
+            "ForEach-Object { @{ text = $_.CompletionText.Trim(); list_item = $_.ListItemText } })\n"
+            "[PSCustomObject]@{\n"
+            "    initialized = [bool]$global:__carapace_initialized\n"
+            "    has_psreadline = $hasPsReadLine\n"
+            "    selection_color = $selectionColor\n"
+            "    carapace_bin_count = $carapaceBinCount\n"
+            "    matches = $matches\n"
+            "} | ConvertTo-Json -Depth 4 -Compress\n"
+        )
+        pwsh_encoded = base64.b64encode(pwsh_code.encode("utf-16-le")).decode("ascii")
+        pwsh_result = self.run_command(
+            ["pwsh", "-NoProfile", "-EncodedCommand", pwsh_encoded],
+            extra={"TERM": "", "CI": "1"},
+        )
+        self.assertEqual(pwsh_result.returncode, 0, pwsh_result.stderr)
+        self.assertEqual(pwsh_result.stderr, "")
+        pwsh_payload = json.loads(pwsh_result.stdout.strip().splitlines()[-1])
+        self.assertTrue(pwsh_payload["initialized"])
+        self.assertEqual(pwsh_payload["carapace_bin_count"], 1)
+        if pwsh_payload["has_psreadline"]:
+            self.assertEqual(pwsh_payload["selection_color"], "\x1b[7m")
+        matches = pwsh_payload["matches"]
+        if isinstance(matches, dict):
+            matches = [matches]
+        self.assertTrue(
+            any(m["text"] == "switch" and "Switch branches" in m["list_item"] for m in matches),
+            matches,
+        )
+
+        # Windows PowerShell 5.1 skips carapace cleanly.
+        ps5_code = (
+            "$ProgressPreference = 'SilentlyContinue'\n"
+            f". '{escaped_profile}'\n"
+            "[PSCustomObject]@{ initialized = [bool]$global:__carapace_initialized } | ConvertTo-Json -Compress\n"
+        )
+        ps5_encoded = base64.b64encode(ps5_code.encode("utf-16-le")).decode("ascii")
+        ps5_result = self.run_command(
+            ["powershell", "-NoProfile", "-EncodedCommand", ps5_encoded],
+            extra={"TERM": "", "CI": "1"},
+        )
+        self.assertEqual(ps5_result.returncode, 0, ps5_result.stderr)
+        self.assertEqual(ps5_result.stderr, "")
+        ps5_payload = json.loads(ps5_result.stdout.strip().splitlines()[-1])
+        self.assertFalse(ps5_payload["initialized"])
+
+        # Failing carapace does not break pwsh startup.
+        (self.mock_bin / "carapace.cmd").write_text("@echo off\r\nexit /b 1\r\n", encoding="utf-8")
+        fail_result = self.run_command(
+            ["pwsh", "-NoProfile", "-EncodedCommand", ps5_encoded],
+            extra={"TERM": "", "CI": "1"},
+        )
+        self.assertEqual(fail_result.returncode, 0, fail_result.stderr)
+        self.assertEqual(fail_result.stderr, "")
+        fail_payload = json.loads(fail_result.stdout.strip().splitlines()[-1])
+        self.assertFalse(fail_payload["initialized"])
+
     def test_powershell_profile_fzf_pickers_do_not_collide_with_psfzf(self):
         hist_dir = self.directory("HistoryTarget 한글", 100)
         bm_dir = self.directory("BookmarkTarget 한글", 200)

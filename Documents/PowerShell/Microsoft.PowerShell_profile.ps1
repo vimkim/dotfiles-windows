@@ -162,7 +162,7 @@ function Invoke-HelperPaste {
 }
 
 ###############################################################################
-# Interactive tools (PSReadLine, PSFzf, Atuin, Prompt, Zoxide)
+# Interactive tools (PSReadLine, PSFzf, Atuin, Carapace, Prompt, Zoxide)
 ###############################################################################
 
 if (Get-Module -ListAvailable -Name PSReadLine) {
@@ -203,6 +203,26 @@ if ($env:TERM -ne 'dumb' -and
         }
     } catch {
         Write-Verbose "Atuin initialization skipped: $($_.Exception.Message)"
+    }
+}
+
+if ($PSVersionTable.PSVersion.Major -ge 6 -and
+    $env:TERM -ne 'dumb' -and
+    (Get-Command carapace -ErrorAction SilentlyContinue)) {
+    try {
+        if (-not $global:__carapace_initialized) {
+            $carapaceInit = (& carapace _carapace powershell 2>$null | Out-String)
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($carapaceInit)) {
+                Invoke-Expression $carapaceInit
+                $global:__carapace_initialized = $true
+            }
+        }
+        if ($global:__carapace_initialized -and
+            (Get-Module -Name PSReadLine -ErrorAction SilentlyContinue)) {
+            Set-PSReadLineOption -Colors @{ Selection = ([char]27 + '[7m') }
+        }
+    } catch {
+        Write-Verbose "Carapace initialization skipped: $($_.Exception.Message)"
     }
 }
 
