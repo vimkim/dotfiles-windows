@@ -33,7 +33,7 @@ def --wrapped main [...args: string] {
   let pager = ($env.GIT_DIFFNAV_PAGER? | default (if (which diffnav | is-not-empty) { "diffnav" } else if (which less | is-not-empty) { "less" } else { "" }))
   let pager_args = if $pager == "less" { ["-FRX"] } else { [] }
   if $print_only {
-    let suffix = if $pager == "" { "" } else { $" | ^(quote-nu $pager) ($pager_args | str join ' ')" }
+    let suffix = if $pager == "" { "" } else if ($pager_args | is-empty) { $" | ^(quote-nu $pager)" } else { $" | ^(quote-nu $pager) ($pager_args | str join ' ')" }
     print $"git diff (quote-nu $refs.0) (quote-nu $refs.1)($suffix)"
   } else if $pager == "" { ^git --no-pager diff $refs.0 $refs.1 } else {
     ^git --no-pager diff $refs.0 $refs.1 | ^$pager ...$pager_args

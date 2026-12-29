@@ -92,7 +92,7 @@ class WindowsHelperTests(unittest.TestCase):
 
     def justfile(self):
         path = self.data / "justfile"
-        path.write_text('set shell := ["cmd.exe", "/d", "/c"]\n\n[default]\nbuild:\n    @echo BUILD_EXECUTED\n\ntest-it:\n    @echo TEST_EXECUTED\n', encoding="utf-8")
+        path.write_text('set shell := ["cmd.exe", "/d", "/c"]\n\nbuild:\n    @echo BUILD_EXECUTED\n\ntest-it:\n    @echo TEST_EXECUTED\n', encoding="utf-8")
         return path
 
     def test_directory_parent_first_then_modification_time(self):
@@ -424,7 +424,7 @@ class WindowsHelperTests(unittest.TestCase):
         remotes_env = {"MY_REMOTES": str(remotes), "FZF_DEFAULT_OPTS": "--filter=test-it"}
         self.assertEqual(
             self.success(self.aliases("nr", extra=remotes_env)),
-            f"just -f {json.dumps(str(remotes_justfile))} -d . \"test-it\"",
+            f"just -f {json.dumps(str(remotes_justfile), ensure_ascii=False)} -d . \"test-it\"",
         )
         self.assertEqual(
             self.success(self.aliases("nr", extra={"MY_REMOTES": str(remotes), "FZF_DEFAULT_OPTS": "--filter=ABSENT"})),
@@ -459,8 +459,18 @@ class WindowsHelperTests(unittest.TestCase):
 
     def test_git_diffnav_graph_selection_and_printed_command(self):
         self.git_repository()
-        command = self.success(self.nu("git-diffnav.nu", "-p", "HEAD~1", "HEAD"))
+        path_without_diffnav = os.pathsep.join(
+            entry for entry in self.env["PATH"].split(os.pathsep)
+            if not entry or shutil.which("diffnav", path=entry) is None
+        )
+        command = self.success(self.nu("git-diffnav.nu", "-p", "HEAD~1", "HEAD", extra={"PATH": path_without_diffnav}))
         self.assertEqual(command, 'git diff "HEAD~1" "HEAD" | ^"less" -FRX')
+        (self.mock_bin / "diffnav.cmd").write_text("@echo off\n", encoding="utf-8")
+        auto_result = self.nu("git-diffnav.nu", "-p", "HEAD~1", "HEAD")
+        self.assertEqual(auto_result.returncode, 0, auto_result.stderr)
+        self.assertEqual(auto_result.stdout.rstrip("\r\n"), 'git diff "HEAD~1" "HEAD" | ^"diffnav"')
+        override = self.success(self.nu("git-diffnav.nu", "-p", "HEAD~1", "HEAD", extra={"GIT_DIFFNAV_PAGER": "less"}))
+        self.assertEqual(override, 'git diff "HEAD~1" "HEAD" | ^"less" -FRX')
         selected = self.nu("git-diffnav.nu", "-p", extra={"FZF_DEFAULT_OPTS": "--filter=second"})
         self.assertIn("git diff", self.success(selected))
         self.assertNotEqual(self.nu("git-diffnav.nu", "-p", "ABSENT", "HEAD").returncode, 0)
