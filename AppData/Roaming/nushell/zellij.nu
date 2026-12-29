@@ -78,17 +78,19 @@ def _zellij-pick-layout [] {
     return null
   }
 
+  let input = ($layouts | str join (char nl))
   # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
-  let chosen = (
+  # In interactive mode, avoid try/catch around ^fzf so Ctrl-C returns cleanly without "Operation interrupted".
+  let chosen = if $nu.is-interactive {
+    $input | ^fzf --height 60% --reverse --header "Select layout for new Zellij session" | str trim
+  } else {
     try {
-      $layouts
-      | str join (char nl)
-      | ^fzf --height 60% --reverse --header "Select layout for new Zellij session"
+      $input | ^fzf --height 60% --reverse --header "Select layout for new Zellij session"
     } catch {
       ""
     }
     | str trim
-  )
+  }
 
   if ($chosen | is-empty) { null } else { $chosen }
 }
@@ -124,17 +126,19 @@ def za [layout?: string] {
   }
 
   if ($sessions | is-not-empty) {
+    let input = ($sessions | str join (char nl))
     # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
-    let selected = (
+    # In interactive mode, avoid try/catch around ^fzf so Ctrl-C returns cleanly without "Operation interrupted".
+    let selected = if $nu.is-interactive {
+      $input | ^fzf --height 60% --reverse --header "Attach to Zellij session" | str trim
+    } else {
       try {
-        $sessions
-        | str join (char nl)
-        | ^fzf --height 60% --reverse --header "Attach to Zellij session"
+        $input | ^fzf --height 60% --reverse --header "Attach to Zellij session"
       } catch {
         ""
       }
       | str trim
-    )
+    }
 
     if ($selected | is-empty) {
       print "No session selected."

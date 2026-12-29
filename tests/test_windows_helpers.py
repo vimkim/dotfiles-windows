@@ -5,10 +5,13 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 
@@ -1638,6 +1641,168 @@ class WindowsHelperTests(unittest.TestCase):
                 if expected_pwd is not None:
                     self.assertEqual(proc.stdout.strip().splitlines()[-1], expected_pwd)
         self.assertEqual(list(picker_tmp.iterdir()), [])
+
+    def test_nushell_interactive_fzf_ctrl_c_suppresses_operation_interrupted(self):
+        if os.name != "nt" or shutil.which("fzf") is None or shutil.which("fd") is None:
+            self.skipTest("requires Windows with fzf and fd")
+
+        from ctypes import wintypes
+
+        class COORD(ctypes.Structure):
+            _fields_ = [("X", ctypes.c_short), ("Y", ctypes.c_short)]
+
+        class STARTUPINFOEXW(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR),
+                ("lpDesktop", wintypes.LPWSTR), ("lpTitle", wintypes.LPWSTR),
+                ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+                ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD),
+                ("dwXCountChars", wintypes.DWORD), ("dwYCountChars", wintypes.DWORD),
+                ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
+                ("lpReserved2", ctypes.POINTER(wintypes.BYTE)),
+                ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE),
+                ("hStdError", wintypes.HANDLE),
+                ("lpAttributeList", ctypes.c_void_p),
+            ]
+
+        class PROCESS_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+                ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD),
+            ]
+
+        k32 = ctypes.windll.kernel32
+        k32.CreatePseudoConsole.argtypes = [
+            COORD, wintypes.HANDLE, wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)
+        ]
+        k32.CreatePseudoConsole.restype = ctypes.c_long
+
+        target_dir = self.directory("target_dir", 100)
+        nu_home = self.root / "nu_home"
+        dirlog = nu_home / ".local/share/nu/dirlog.json"
+        dirlog.parent.mkdir(parents=True)
+        dirlog.write_text(json.dumps([str(target_dir)], ensure_ascii=False), encoding="utf-8")
+
+        alias_source = (REPO / "AppData/Roaming/nushell/alias.nu").read_text(encoding="utf-8")
+        alias_source = alias_source.replace(
+            'const helper_bin = ($nu.home-dir | path join ".local" "bin")',
+            "const helper_bin = " + json.dumps(str(BIN), ensure_ascii=False),
+        )
+        alias_file = self.root / "alias_ctrlc.nu"
+        alias_file.write_text(alias_source, encoding="utf-8")
+        dir_history_file = REPO / "AppData/Roaming/nushell/dir-history.nu"
+
+        env = {
+            **self.env,
+            "HOME": str(nu_home),
+            "USERPROFILE": str(nu_home),
+        }
+        nu_exe = shutil.which(NU, path=env["PATH"]) or NU
+        env_block = ctypes.create_string_buffer(
+            ("".join(f"{k}={v}\0" for k, v in env.items()) + "\0").encode("utf-16le")
+        )
+        ansi_re = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)")
+
+        def run_case(setup_cmd, run_cmd, marker):
+            in_r, in_w = wintypes.HANDLE(), wintypes.HANDLE()
+            out_r, out_w = wintypes.HANDLE(), wintypes.HANDLE()
+            hpc = ctypes.c_void_p()
+            attr_buf = None
+            attr_initialized = False
+            pi = PROCESS_INFORMATION()
+            chunks = []
+            reader_thread = None
+            try:
+                self.assertTrue(k32.CreatePipe(ctypes.byref(in_r), ctypes.byref(in_w), None, 0))
+                self.assertTrue(k32.CreatePipe(ctypes.byref(out_r), ctypes.byref(out_w), None, 0))
+                self.assertEqual(k32.CreatePseudoConsole(COORD(100, 30), in_r, out_w, 0, ctypes.byref(hpc)), 0)
+                k32.CloseHandle(in_r)
+                in_r = wintypes.HANDLE()
+                k32.CloseHandle(out_w)
+                out_w = wintypes.HANDLE()
+
+                size = ctypes.c_size_t(0)
+                k32.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
+                attr_buf = ctypes.create_string_buffer(size.value)
+                self.assertTrue(k32.InitializeProcThreadAttributeList(attr_buf, 1, 0, ctypes.byref(size)))
+                attr_initialized = True
+                PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
+                self.assertTrue(
+                    k32.UpdateProcThreadAttribute(
+                        attr_buf, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, hpc, ctypes.sizeof(ctypes.c_void_p), None, None
+                    )
+                )
+
+                si = STARTUPINFOEXW()
+                si.cb = ctypes.sizeof(STARTUPINFOEXW)
+                si.lpAttributeList = ctypes.addressof(attr_buf)
+                # STARTF_USESTDHANDLES with NULL handles ensures nu attaches to ConPTY instead of inheriting piped stdin.
+                si.dwFlags = 0x00000100
+                EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+                CREATE_UNICODE_ENVIRONMENT = 0x00000400
+                cmd = f'"{nu_exe}" --no-config-file'
+                self.assertTrue(
+                    k32.CreateProcessW(
+                        None, cmd, None, None, False,
+                        EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                        env_block, str(self.data), ctypes.byref(si), ctypes.byref(pi),
+                    )
+                )
+
+                def reader():
+                    buf = ctypes.create_string_buffer(4096)
+                    read = wintypes.DWORD()
+                    while k32.ReadFile(out_r, buf, 4096, ctypes.byref(read), None) and read.value > 0:
+                        chunks.append(buf.raw[:read.value])
+
+                reader_thread = threading.Thread(target=reader, daemon=True)
+                reader_thread.start()
+
+                def send(data):
+                    written = wintypes.DWORD()
+                    k32.WriteFile(in_w, data, len(data), ctypes.byref(written), None)
+
+                time.sleep(0.8)
+                send(setup_cmd.encode("utf-8") + b"\r")
+                time.sleep(0.6)
+                send(run_cmd.encode("utf-8") + b"\r")
+                time.sleep(1.2)
+                send(b"\x03")
+                time.sleep(0.8)
+                send(f'print "{marker}"\r'.encode("utf-8"))
+                time.sleep(0.6)
+                send(b"exit\r")
+
+                WAIT_TIMEOUT = 0x00000102
+                if k32.WaitForSingleObject(pi.hProcess, 5000) == WAIT_TIMEOUT:
+                    k32.TerminateProcess(pi.hProcess, 1)
+                    k32.WaitForSingleObject(pi.hProcess, 2000)
+            finally:
+                if hpc:
+                    k32.ClosePseudoConsole(hpc)
+                if reader_thread is not None:
+                    reader_thread.join(timeout=2)
+                for handle in (in_r, in_w, out_r, out_w, pi.hProcess, pi.hThread):
+                    if handle:
+                        k32.CloseHandle(handle)
+                if attr_initialized and attr_buf is not None:
+                    k32.DeleteProcThreadAttributeList(attr_buf)
+
+            raw = b"".join(chunks).decode("utf-8", errors="replace")
+            return ansi_re.sub("", raw)
+
+        cases = [
+            ("ch", f"source {json.dumps(str(dir_history_file), ensure_ascii=False)}", "ch"),
+            ("c", f"source {json.dumps(str(alias_file), ensure_ascii=False)}", "c"),
+            ("cxx", f"source {json.dumps(str(alias_file), ensure_ascii=False)}", "cxx"),
+        ]
+        for label, setup_cmd, run_cmd in cases:
+            marker = f"AFTER_{label.upper()}"
+            with self.subTest(case=label):
+                output = run_case(setup_cmd, run_cmd, marker)
+                self.assertNotIn("Operation interrupted", output, f"{label} printed Operation interrupted:\n{output}")
+                self.assertIn(marker, output, f"{label} did not recover prompt:\n{output}")
 
     def test_powershell_atuin_ctrl_r_and_idempotency(self):
         if shutil.which("atuin") is None:

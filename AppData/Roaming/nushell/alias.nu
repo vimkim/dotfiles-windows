@@ -10,28 +10,39 @@ const helper_bin = ($nu.home-dir | path join ".local" "bin")
 def _helper_pick [script: string, args: list<string>] {
   if (which python | is-empty) { error make {msg: "This picker requires Python 3."} }
   # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
-  let result = try {
-    let stdout = (^python -X utf8 ($helper_bin | path join $script) ...$args)
-    { exit_code: 0, stdout: $stdout }
-  } catch {
-    { exit_code: $env.LAST_EXIT_CODE, stdout: "" }
+  # In interactive mode, let non-zero exit codes propagate so Ctrl-C in fzf --height returns cleanly without "Operation interrupted".
+  let stdout = if $nu.is-interactive {
+    ^python -X utf8 ($helper_bin | path join $script) ...$args
+  } else {
+    let result = try {
+      let out = (^python -X utf8 ($helper_bin | path join $script) ...$args)
+      { exit_code: 0, stdout: $out }
+    } catch {
+      { exit_code: $env.LAST_EXIT_CODE, stdout: "" }
+    }
+    if $result.exit_code in [1 130] { return null }
+    if $result.exit_code != 0 { error make {msg: $"($script) exited with status ($result.exit_code)"} }
+    $result.stdout
   }
-  if $result.exit_code in [1 130] { return null }
-  if $result.exit_code != 0 { error make {msg: $"($script) exited with status ($result.exit_code)"} }
-  if ($result.stdout | str trim | is-empty) { return null }
-  $result.stdout | from json
+  if ($stdout | str trim | is-empty) { return null }
+  $stdout | from json
 }
 
 def _helper_command [script: string, args: list<string>] {
   # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
-  let result = try {
-    let stdout = (^nu --no-config-file ($helper_bin | path join $script) ...$args)
-    { exit_code: 0, stdout: $stdout }
-  } catch {
-    { exit_code: $env.LAST_EXIT_CODE, stdout: "" }
+  # In interactive mode, let non-zero exit codes propagate so Ctrl-C in fzf --height avoids a secondary "Operation interrupted" error.
+  if $nu.is-interactive {
+    ^nu --no-config-file ($helper_bin | path join $script) ...$args | str trim
+  } else {
+    let result = try {
+      let stdout = (^nu --no-config-file ($helper_bin | path join $script) ...$args)
+      { exit_code: 0, stdout: $stdout }
+    } catch {
+      { exit_code: $env.LAST_EXIT_CODE, stdout: "" }
+    }
+    if $result.exit_code != 0 { error make {msg: $"($script) exited with status ($result.exit_code)"} }
+    $result.stdout | str trim
   }
-  if $result.exit_code != 0 { error make {msg: $"($script) exited with status ($result.exit_code)"} }
-  $result.stdout | str trim
 }
 
 def _helper_paste [command: string] {
@@ -253,7 +264,12 @@ alias cx = codex --dangerously-bypass-approvals-and-sandbox
 def --env cxx [query: string = ""] {
   if (which fd | is-empty) or (which fzf | is-empty) { error make {msg: "cxx requires fd and fzf."} }
   # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
-  let selected = (try { ^fd -H -I -t d --exclude .git | ^fzf --height=60% --reverse --query=$query } catch { "" } | str trim)
+  # In interactive mode, avoid try/catch around ^fzf so Ctrl-C returns cleanly without "Operation interrupted".
+  let selected = if $nu.is-interactive {
+    ^fd -H -I -t d --exclude .git | ^fzf --height=60% --reverse --query=$query | str trim
+  } else {
+    try { ^fd -H -I -t d --exclude .git | ^fzf --height=60% --reverse --query=$query } catch { "" } | str trim
+  }
   if ($selected | is-not-empty) { cl $selected }
 }
 alias activate = overlay use .venv/Scripts/activate.nu

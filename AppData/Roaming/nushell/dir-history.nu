@@ -41,14 +41,19 @@ def _dir_history_pick [
   mut args = ["--height" "60%" "--reverse" "--ansi" "--header" $header]
   if $multi { $args = ($args | append "--multi") }
 
-  # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
-  let output = try {
+  let input = (
     $dirs
       | each {|line| $"(ansi blue)($line)(ansi reset)" }
       | str join (char nl)
-      | ^fzf ...$args
-  } catch {
-    return []
+  )
+
+  # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
+  # In interactive mode, avoid try/catch around ^fzf: Windows fzf --height lets Ctrl-C set Nu's
+  # interrupt flag, so catching exit 130 causes the next statement to print "Operation interrupted".
+  let output = if $nu.is-interactive {
+    $input | ^fzf ...$args
+  } else {
+    try { $input | ^fzf ...$args } catch { return [] }
   }
 
   $output
