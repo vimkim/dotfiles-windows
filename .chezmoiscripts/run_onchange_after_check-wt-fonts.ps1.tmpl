@@ -1,0 +1,144 @@
+# Trigger on first apply or when Windows Terminal settings.json changes:
+# wt-settings-sha256: {{ include "AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json" | sha256sum }}
+
+$ErrorActionPreference = 'Continue'
+
+function Find-RealPython {
+    $pyCmd = Get-Command py -ErrorAction SilentlyContinue
+    if ($pyCmd -and $pyCmd.Source -and ($pyCmd.Source -notmatch '\\Microsoft\\WindowsApps\\')) {
+        return @{ Command = $pyCmd.Source; Args = @('-3', '-X', 'utf8') }
+    }
+    foreach ($name in @('python', 'python3')) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '\\Microsoft\\WindowsApps\\')) {
+            return @{ Command = $cmd.Source; Args = @('-X', 'utf8') }
+        }
+    }
+    return $null
+}
+
+function Find-WtSettings {
+    if ($env:DOTFILES_WT_SETTINGS_PATH) {
+        return $env:DOTFILES_WT_SETTINGS_PATH
+    }
+    if (-not $env:LOCALAPPDATA) {
+        return $null
+    }
+    $store = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
+    if (Test-Path -LiteralPath $store) {
+        return $store
+    }
+    $packages = Join-Path $env:LOCALAPPDATA 'Packages'
+    if (Test-Path -LiteralPath $packages) {
+        $previewDirs = Get-ChildItem -LiteralPath $packages -Filter 'Microsoft.WindowsTerminalPreview_*' -Directory -ErrorAction SilentlyContinue | Sort-Object Name
+        foreach ($dir in $previewDirs) {
+            $candidate = Join-Path $dir.FullName 'LocalState\settings.json'
+            if (Test-Path -LiteralPath $candidate) {
+                return $candidate
+            }
+        }
+    }
+    $unpackaged = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\settings.json'
+    if (Test-Path -LiteralPath $unpackaged) {
+        return $unpackaged
+    }
+    return $null
+}
+
+function Invoke-DoctorFallback {
+    param([string]$SettingsPath)
+
+    if (-not $SettingsPath -or -not (Test-Path -LiteralPath $SettingsPath)) {
+        exit 0
+    }
+
+    try {
+        $raw = Get-Content -LiteralPath $SettingsPath -Raw -Encoding UTF8
+        # Strip comments and trailing commas conservatively for PowerShell fallback.
+        $raw = [regex]::Replace($raw, '(?m)^\s*//.*$', '')
+        $raw = [regex]::Replace($raw, ',(\s*[}\]])', '$1')
+        $data = $raw | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        Write-Host "[WARN] Failed to parse Windows Terminal settings.json: $($_.Exception.Message)"
+        exit 0
+    }
+
+    $faces = [System.Collections.Generic.List[string]]::new()
+    if ($data.profiles -and $data.profiles.defaults -and $data.profiles.defaults.font -and $data.profiles.defaults.font.face) {
+        $faces.Add([string]$data.profiles.defaults.font.face)
+    }
+    if ($data.profiles -and $data.profiles.list) {
+        foreach ($entry in $data.profiles.list) {
+            if ($entry.font -and $entry.font.face) {
+                $faces.Add([string]$entry.font.face)
+            }
+        }
+    }
+
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $families = [System.Collections.Generic.List[string]]::new()
+    foreach ($face in $faces) {
+        foreach ($part in ($face -split ',')) {
+            $name = $part.Trim()
+            if ($name -and $seen.Add($name)) {
+                $families.Add($name)
+            }
+        }
+    }
+    if ($families.Count -eq 0) {
+        exit 0
+    }
+
+    try {
+        Add-Type -AssemblyName PresentationCore -ErrorAction Stop
+        $installed = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($ff in [System.Windows.Media.Fonts]::SystemFontFamilies) {
+            foreach ($n in $ff.FamilyNames.Values) {
+                [void]$installed.Add($n)
+            }
+            if ($ff.Source) {
+                [void]$installed.Add($ff.Source)
+            }
+        }
+    } catch {
+        Write-Host "[WARN] Font check skipped (PresentationCore unavailable): $($_.Exception.Message)"
+        exit 0
+    }
+
+    foreach ($family in $families) {
+        if (-not $installed.Contains($family)) {
+            Write-Host "[WARN] Windows Terminal font not installed: $family"
+            if ($family -ieq 'Flog Symbols') {
+                Write-Host "       Download FlogSymbols.ttf from https://github.com/rbong/flog-symbols (required for lazygit detailed commit graph PUA U+F5D0..U+F60D) and install it for the current user, then restart Windows Terminal."
+            } elseif ($family -ieq 'FlogSymbols') {
+                Write-Host "       DirectWrite family name requires a space: use 'Flog Symbols' (not 'FlogSymbols') in font.face, and install FlogSymbols.ttf from https://github.com/rbong/flog-symbols."
+            } else {
+                Write-Host "       Install the missing font family for the current user (or remove it from Windows Terminal font.face) and restart Windows Terminal."
+            }
+        }
+    }
+}
+
+$doctorPath = Join-Path $env:USERPROFILE '.local\bin\dotfiles_doctor.py'
+if (-not (Test-Path -LiteralPath $doctorPath)) {
+    $sourceDoctor = '{{ .chezmoi.sourceDir }}\dot_local\bin\dotfiles_doctor.py'
+    if (Test-Path -LiteralPath $sourceDoctor) {
+        $doctorPath = $sourceDoctor
+    } else {
+        $doctorPath = $null
+    }
+}
+
+$python = if ($env:DOTFILES_DOCTOR_NO_PYTHON) { $null } else { Find-RealPython }
+if ($python -and $doctorPath) {
+    $doctorArgs = @() + $python.Args + @($doctorPath, '--fonts', '--warn-only', '--quiet-ok')
+    if ($env:DOTFILES_WT_SETTINGS_PATH) {
+        $doctorArgs += @('--settings', $env:DOTFILES_WT_SETTINGS_PATH)
+    }
+    & $python.Command @doctorArgs
+    exit 0
+}
+
+$settingsPath = Find-WtSettings
+Invoke-DoctorFallback -SettingsPath $settingsPath
+exit 0

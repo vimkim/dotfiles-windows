@@ -189,6 +189,7 @@ and editor unchanged.
 | Nu's `dv`, `dn` | Pick Git revisions and paste a Diffview or diff-pager command onto the prompt. |
 | `git-diffview`, `git-diffnav` | Run the revision helpers directly; `-p` prints a runnable Nu command. |
 | `re`, `rerun-on-enter` | Run a command again after Enter; `q` quits. |
+| `dotfiles-doctor` | Check Windows Terminal version & configured fonts via DirectWrite (`--fonts`), plus CLI dependencies (`--tools`, `--json`, `--warn-only`, `--quiet-ok`). |
 | Nu's `exec-nu` | Restart Nushell with refreshed Machine and User `Path` from the Windows registry. |
 
 In Nu, `cl --query NAME` and `cf --no-ignore --no-hidden` customize directory
@@ -235,7 +236,7 @@ or `nu --no-config-file` and require no Bash or WSL. In noninteractive Nu,
 command-editing wrappers print the command instead of editing a prompt.
 
 ```powershell
-python -X utf8 -m unittest tests.test_windows_helpers -q
+python -X utf8 -m unittest tests.test_windows_helpers tests.test_dotfiles_doctor -q
 ```
 
 ## Dependencies
@@ -268,10 +269,15 @@ or optional tool disables only the related integration.
 | Optional | PSFzf | PowerShell Gallery | PowerShell fuzzy bindings | `Get-Module -ListAvailable PSFzf` |
 | Optional | oh-my-posh | `JanDeDobbeleer.OhMyPosh` | alternate PowerShell prompt | `oh-my-posh version` |
 
-The repository does not install packages during apply. Install only the
+The repository does not install packages or fonts during apply. Install only the
 features you want, then use exact-target applies. Zellij's two pinned WebAssembly
 plugins are the exception: chezmoi downloads them from their versioned release
 URLs when the Zellij config directory is applied.
+
+`.chezmoiscripts/run_onchange_after_check-wt-fonts.ps1.tmpl` runs on initial
+full apply and whenever Windows Terminal `settings.json` changes, warning
+(without failing apply) if any configured font family such as `Flog Symbols` is
+not installed. Run `dotfiles-doctor --fonts` anytime to re-check manually.
 
 The retained Claude Zellij layouts treat the `claude` command as optional. If
 Claude Code is absent, each Claude pane opens Nushell without emitting a
