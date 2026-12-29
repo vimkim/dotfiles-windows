@@ -1679,6 +1679,9 @@ class WindowsHelperTests(unittest.TestCase):
         k32.CreatePseudoConsole.restype = ctypes.c_long
 
         target_dir = self.directory("target_dir", 100)
+        self.justfile()
+        picker_tmp = self.root / "picker_tmp"
+        picker_tmp.mkdir()
         nu_home = self.root / "nu_home"
         dirlog = nu_home / ".local/share/nu/dirlog.json"
         dirlog.parent.mkdir(parents=True)
@@ -1697,6 +1700,8 @@ class WindowsHelperTests(unittest.TestCase):
             **self.env,
             "HOME": str(nu_home),
             "USERPROFILE": str(nu_home),
+            "TEMP": str(picker_tmp),
+            "TMP": str(picker_tmp),
         }
         nu_exe = shutil.which(NU, path=env["PATH"]) or NU
         env_block = ctypes.create_string_buffer(
@@ -1704,7 +1709,7 @@ class WindowsHelperTests(unittest.TestCase):
         )
         ansi_re = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)")
 
-        def run_case(setup_cmd, run_cmd, marker):
+        def run_case(setup_cmd, run_cmd, marker, wait_text):
             in_r, in_w = wintypes.HANDLE(), wintypes.HANDLE()
             out_r, out_w = wintypes.HANDLE(), wintypes.HANDLE()
             hpc = ctypes.c_void_p()
@@ -1750,14 +1755,30 @@ class WindowsHelperTests(unittest.TestCase):
                     )
                 )
 
+                chunks_lock = threading.Lock()
+
                 def reader():
                     buf = ctypes.create_string_buffer(4096)
                     read = wintypes.DWORD()
                     while k32.ReadFile(out_r, buf, 4096, ctypes.byref(read), None) and read.value > 0:
-                        chunks.append(buf.raw[:read.value])
+                        with chunks_lock:
+                            chunks.append(buf.raw[:read.value])
 
                 reader_thread = threading.Thread(target=reader, daemon=True)
                 reader_thread.start()
+
+                def current_text():
+                    with chunks_lock:
+                        raw_now = b"".join(chunks).decode("utf-8", errors="replace")
+                    return ansi_re.sub("", raw_now)
+
+                def wait_for(needle, timeout_s=4.0):
+                    deadline = time.monotonic() + timeout_s
+                    while time.monotonic() < deadline:
+                        if needle in current_text():
+                            return True
+                        time.sleep(0.05)
+                    return False
 
                 def send(data):
                     written = wintypes.DWORD()
@@ -1767,11 +1788,12 @@ class WindowsHelperTests(unittest.TestCase):
                 send(setup_cmd.encode("utf-8") + b"\r")
                 time.sleep(0.6)
                 send(run_cmd.encode("utf-8") + b"\r")
-                time.sleep(1.2)
+                wait_for(wait_text, timeout_s=4.0)
+                time.sleep(0.2)
                 send(b"\x03")
                 time.sleep(0.8)
                 send(f'print "{marker}"\r'.encode("utf-8"))
-                time.sleep(0.6)
+                wait_for(marker, timeout_s=3.0)
                 send(b"exit\r")
 
                 WAIT_TIMEOUT = 0x00000102
@@ -1793,16 +1815,20 @@ class WindowsHelperTests(unittest.TestCase):
             return ansi_re.sub("", raw)
 
         cases = [
-            ("ch", f"source {json.dumps(str(dir_history_file), ensure_ascii=False)}", "ch"),
-            ("c", f"source {json.dumps(str(alias_file), ensure_ascii=False)}", "c"),
-            ("cxx", f"source {json.dumps(str(alias_file), ensure_ascii=False)}", "cxx"),
+            ("ch", f"source {json.dumps(str(dir_history_file), ensure_ascii=False)}", "ch", "Directory history"),
+            ("c", f"source {json.dumps(str(alias_file), ensure_ascii=False)}", "c", "Modified"),
+            ("cxx", f"source {json.dumps(str(alias_file), ensure_ascii=False)}", "cxx", "target_dir"),
         ]
-        for label, setup_cmd, run_cmd in cases:
+        if shutil.which("just") is not None:
+            cases.append(("n", f"source {json.dumps(str(alias_file), ensure_ascii=False)}", "n", "just>"))
+        for label, setup_cmd, run_cmd, wait_text in cases:
             marker = f"AFTER_{label.upper()}"
             with self.subTest(case=label):
-                output = run_case(setup_cmd, run_cmd, marker)
+                output = run_case(setup_cmd, run_cmd, marker, wait_text)
                 self.assertNotIn("Operation interrupted", output, f"{label} printed Operation interrupted:\n{output}")
                 self.assertIn(marker, output, f"{label} did not recover prompt:\n{output}")
+                if label == "n":
+                    self.assertEqual(list(picker_tmp.glob("picker-*.json")), [])
 
     def test_powershell_atuin_ctrl_r_and_idempotency(self):
         if shutil.which("atuin") is None:
