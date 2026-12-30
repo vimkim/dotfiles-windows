@@ -8,7 +8,7 @@
 
 <p align="center"><a href="./README.md">English</a> · <strong>한국어</strong></p>
 
-[chezmoi](https://www.chezmoi.io/)로 관리하는 Windows 네이티브 dotfiles 저장소입니다. Bash나 WSL 없이 Windows 경로, 셸 도우미, 자격 증명, 터미널 동작을 그대로 유지하며, `vimkim/dotfiles`는 참고용으로만 둡니다.
+[chezmoi](https://www.chezmoi.io/)로 관리하는 Windows 네이티브 dotfiles 저장소입니다. Bash나 WSL 없이 Windows 경로, 셸 도우미, 자격 증명, 터미널 동작을 그대로 유지하며, Linux 자매 저장소 [vimkim/dotfiles](https://github.com/vimkim/dotfiles)는 설계 참고용으로만 둡니다.
 
 ## 동작 방식
 

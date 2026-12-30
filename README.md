@@ -8,7 +8,7 @@
 
 <p align="center"><strong>English</strong> · <a href="./README.ko.md">한국어</a></p>
 
-Windows-native dotfiles managed with [chezmoi](https://www.chezmoi.io/). The repository keeps paths, shell helpers, credentials, and terminal behavior native to Windows without requiring Bash or WSL, while using `vimkim/dotfiles` as a design reference only.
+Windows-native dotfiles managed with [chezmoi](https://www.chezmoi.io/). The repository keeps paths, shell helpers, credentials, and terminal behavior native to Windows without requiring Bash or WSL, while treating the Linux sibling repo [vimkim/dotfiles](https://github.com/vimkim/dotfiles) as a design reference only.
 
 ## How it works
 

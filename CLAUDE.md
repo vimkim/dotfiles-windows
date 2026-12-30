@@ -115,3 +115,9 @@ startup behavior with the actual application.
 - For specs, tickets, or triage, use GitHub Issues in `vimkim/dotfiles-windows`;
   first read `docs/agents/issue-tracker.md`.
 - When assigning triage roles, read `docs/agents/triage-labels.md`.
+- Linux sibling repository: `vimkim/dotfiles`
+  (`https://github.com/vimkim/dotfiles`; often cloned locally at
+  `%USERPROFILE%\.local\share\dotfiles-linux`). When changing cross-platform
+  preferences (fonts, WezTerm, Nushell, shared agent rules/settings), check
+  whether `vimkim/dotfiles` should stay aligned while keeping OS-native
+  implementations separate; never apply Linux dotfiles on Windows.
