@@ -156,8 +156,9 @@ Notes:
 
   - `diffnav`: Optional diff pager used by `dn`; falls back to `less` when absent.
   - `mise` runtimes: `dot_config/mise/config.toml` declares `go`, `node`, and
-    `python` (Rust is managed via `rustup` / `rust-toolchain.toml`). Run
-    `mise install` manually when needed.
+    `python`. Manage Rust with `rustup` and `rust-toolchain.toml` instead of
+    `mise`, because `mise`'s `RUSTUP_TOOLCHAIN` env var and shims override
+    `rust-toolchain.toml`. Run `mise install` manually when needed.
   - `zoxide`: Optional for daily shell use (`config.nu` guards it, and
     `tests/test_windows_helpers.py` skips `zoxide`-specific tests when absent).
 

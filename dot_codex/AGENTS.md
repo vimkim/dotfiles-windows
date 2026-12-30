@@ -9,6 +9,9 @@
   agents, or wait on an external queue, use `work-tracker` when available.
   Otherwise, keep concise task notes with progress, blockers, and next steps in
   the repository's established location; do not require an unavailable skill.
+- Rust toolchains: manage Rust with `rustup` and per-repo `rust-toolchain.toml`
+  (plus `Cargo.toml` `rust-version` for MSRV), not `mise`; `mise`'s
+  `RUSTUP_TOOLCHAIN` env var and shims override `rust-toolchain.toml`.
 
 ## Herdr
 

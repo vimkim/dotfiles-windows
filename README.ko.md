@@ -161,7 +161,7 @@ Nu에서는 `cl --query NAME`, `cf --no-ignore --no-hidden`으로 검색 옵션�
 | 필수 | fzf | `junegunn.fzf` | 대화형 선택기 | `fzf --version` |
 | 필수 | Starship | `Starship.Starship` | 프롬프트 | `starship --version` |
 | 필수 | Python 3 | `Python.Python.3.12` | 공용 선택기, 목록, Herdr 도우미 | `py -3 --version` |
-| 권장 | mise | `jdx.mise` | 런타임 버전 | `mise doctor` |
+| 권장 | mise | `jdx.mise` | 런타임 버전(Go, Node, Python; Rust는 `rustup` 사용) | `mise doctor` |
 | 권장 | Atuin | `Atuinsh.Atuin` | 셸 히스토리 | `atuin --version` |
 | 권장 | eza | `eza-community.eza` | 목록 출력 | `eza --version` |
 | 권장 | Just | `Casey.Just` | 레시피 도우미 | `just --version` |

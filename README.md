@@ -161,7 +161,7 @@ Package IDs are for `winget install --id <ID> --exact`. Missing recommended or o
 | Required | fzf | `junegunn.fzf` | interactive pickers | `fzf --version` |
 | Required | Starship | `Starship.Starship` | prompt | `starship --version` |
 | Required | Python 3 | `Python.Python.3.12` | shared pickers, listings, Herdr helpers | `py -3 --version` |
-| Recommended | mise | `jdx.mise` | runtime versions | `mise doctor` |
+| Recommended | mise | `jdx.mise` | runtime versions (Go, Node, Python; use `rustup` for Rust) | `mise doctor` |
 | Recommended | Atuin | `Atuinsh.Atuin` | shell history | `atuin --version` |
 | Recommended | eza | `eza-community.eza` | listings | `eza --version` |
 | Recommended | Just | `Casey.Just` | recipe helpers | `just --version` |
