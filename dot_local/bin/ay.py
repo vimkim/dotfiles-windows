@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -48,6 +50,28 @@ def print_version() -> None:
     print("ay: exec wrapper for agy --dangerously-skip-permissions (agy version unavailable)")
 
 
+def has_settings_arg(args: list[str]) -> bool:
+    for arg in args:
+        if arg == "--":
+            break
+        if arg == "--settings" or arg.startswith("--settings="):
+            return True
+    return False
+
+
+def build_trust_settings(trust_dir: str, cwd: str | None = None) -> str | None:
+    target = trust_dir.strip()
+    if not target:
+        return None
+    current = os.getcwd() if cwd is None else cwd
+    real_cwd = os.path.realpath(current)
+    real_target = os.path.realpath(os.path.expanduser(target))
+    if os.path.normcase(real_cwd) != os.path.normcase(real_target):
+        return None
+    paths = list(dict.fromkeys([current, real_cwd]))
+    return json.dumps({"trustedWorkspaces": paths}, separators=(",", ":"))
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args:
@@ -60,14 +84,25 @@ def main(argv: list[str] | None = None) -> int:
         if args[0] == "--":
             args = args[1:]
 
+    trust_dir = os.environ.pop("AY_TRUST_CWD", "").strip()
+
     agy_bin = find_agy()
     if not agy_bin:
         print("ay: agy was not found on PATH", file=sys.stderr)
         return 127
 
+    cmd = [agy_bin, "--dangerously-skip-permissions"]
+    if trust_dir and not has_settings_arg(args):
+        trust_settings = build_trust_settings(trust_dir)
+        if trust_settings:
+            cmd.extend(["--settings", trust_settings])
+    cmd.extend(args)
+
+    child_env = {**os.environ, "AY_BYPASS": "1"}
     try:
         completed = subprocess.run(
-            [agy_bin, "--dangerously-skip-permissions", *args],
+            cmd,
+            env=child_env,
             check=False,
         )
         return completed.returncode

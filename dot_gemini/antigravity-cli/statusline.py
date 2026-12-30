@@ -246,15 +246,50 @@ def render_statusline(payload: dict | None, fallback_cwd: str) -> str:
     if effort and effort.lower() not in model_name.lower():
         model_disp += f" ({effort})"
 
-    out = f"{BOLD}{model_disp}{R}"
+    ctx = data.get("context_window") if isinstance(data.get("context_window"), dict) else {}
+    ctx_size_raw = ctx.get("context_window_size")
+    ctx_size = int(ctx_size_raw) if is_number(ctx_size_raw) and ctx_size_raw > 0 else None
+    used_pct_raw = ctx.get("used_percentage")
+    if is_number(used_pct_raw):
+        ctx_pct: int | None = clamp_pct(int(math.floor(used_pct_raw)))
+    elif ctx_size is not None:
+        ctx_pct = 0
+    else:
+        ctx_pct = None
+    used_tok_raw = ctx.get("total_input_tokens")
+    used_tok = int(math.floor(used_tok_raw)) if is_number(used_tok_raw) and used_tok_raw > 0 else None
+    # Since agy 1.5.30, used_percentage is total_input_tokens over the auto-compaction
+    # ceiling, while context_window_size stays the larger raw capacity. Derive the ceiling.
+    if used_tok is not None and is_number(used_pct_raw) and used_pct_raw > 0:
+        ctx_limit: int | None = int(round(used_tok * 100.0 / used_pct_raw))
+    else:
+        ctx_limit = None
+
+    # Context window (shown first so narrow terminals do not clip it).
+    out = ""
+    if ctx_pct is not None:
+        color = pct_color(ctx_pct)
+        filled = min(10, (ctx_pct + 5) // 10)
+        bar = "█" * filled + "░" * (10 - filled)
+        ctx_seg = f"{color}ctx {bar} {ctx_pct}%{R}"
+        if used_tok is not None and ctx_limit is not None:
+            ctx_seg += f" {DIM}{human(used_tok)}/{human(ctx_limit)}{R}"
+        out = ctx_seg
+
+    model_seg = f"{BOLD}{model_disp}{R}"
     if mode == "plan":
-        out += f" {YEL}[plan]{R}"
+        model_seg += f" {YEL}[plan]{R}"
     elif mode == "auto":
-        out += f" {GRN}[auto]{R}"
+        model_seg += f" {GRN}[auto]{R}"
     elif mode == "accept-edits":
-        out += f" {CYA}[edits]{R}"
+        model_seg += f" {CYA}[edits]{R}"
     elif mode:
-        out += f" {DIM}[{mode}]{R}"
+        model_seg += f" {DIM}[{mode}]{R}"
+
+    if os.environ.get("AY_BYPASS") == "1":
+        model_seg += f" {RED}[bypass]{R}"
+
+    out = f"{out} {SEP} {model_seg}" if out else model_seg
 
     dir_seg = f"{CYA}{dir_display}{R}"
     branch_disp = f"{git_branch} #{pr_number}" if (git_branch and pr_number) else git_branch
@@ -262,43 +297,23 @@ def render_statusline(payload: dict | None, fallback_cwd: str) -> str:
         dir_seg += f" {DIM}({branch_disp}){R}"
     out += f" {SEP} {dir_seg}"
 
-    ctx = data.get("context_window") if isinstance(data.get("context_window"), dict) else {}
-    ctx_size_raw = ctx.get("context_window_size")
-    ctx_size = int(ctx_size_raw) if is_number(ctx_size_raw) and ctx_size_raw > 0 else None
-    used_pct_raw = ctx.get("used_percentage")
-    ctx_pct = clamp_pct(int(math.floor(used_pct_raw))) if is_number(used_pct_raw) else None
-    if ctx_size is not None and is_number(used_pct_raw):
-        used_tok: int | None = int(math.floor(ctx_size * used_pct_raw / 100.0))
-    elif is_number(ctx.get("total_input_tokens")):
-        used_tok = int(math.floor(ctx["total_input_tokens"]))
-    else:
-        used_tok = None
-
-    if ctx_pct is not None:
-        color = pct_color(ctx_pct)
-        filled = min(10, (ctx_pct + 5) // 10)
-        bar = "█" * filled + "░" * (10 - filled)
-        seg = f"{color}ctx {bar} {ctx_pct}%{R}"
-        if used_tok is not None and ctx_size is not None:
-            seg += f" {DIM}{human(used_tok)}/{human(ctx_size)}{R}"
-        out += f" {SEP} {seg}"
-    elif ctx_size is not None:
-        out += f" {SEP} {GRN}ctx ░░░░░░░░░░ 0%{R} {DIM}0/{human(ctx_size)}{R}"
-
     quota_raw = data.get("quota") if isinstance(data.get("quota"), dict) else {}
     buckets = []
     for key, val in quota_raw.items():
         if not isinstance(val, dict) or val.get("disabled"):
+            continue
+        label = short_bucket(key)
+        if label in ("3p-5h", "3p-7d"):
             continue
         reset_raw = val.get("reset_in_seconds")
         sort_reset = reset_raw if is_number(reset_raw) else 999_999_999
         reset_sec = int(math.floor(reset_raw)) if is_number(reset_raw) and reset_raw > 0 else None
         if is_number(val.get("remaining_fraction")):
             pct_rem = clamp_pct(int(round(val["remaining_fraction"] * 100)))
-            buckets.append((sort_reset, key, short_bucket(key), "frac", pct_rem, reset_sec))
+            buckets.append((sort_reset, key, label, "frac", pct_rem, reset_sec))
         elif is_number(val.get("remaining_amount")):
             amt = int(math.floor(val["remaining_amount"]))
-            buckets.append((sort_reset, key, short_bucket(key), "amt", amt, reset_sec))
+            buckets.append((sort_reset, key, label, "amt", amt, reset_sec))
     buckets.sort(key=lambda item: (item[0], item[1]))
 
     low_quota = False
