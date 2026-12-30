@@ -667,6 +667,7 @@ function cl {
     process {
         if ($Path -and -not $PSBoundParameters.ContainsKey('Query')) {
             Microsoft.PowerShell.Management\Set-Location -LiteralPath $Path
+            if (-not $?) { return }
         } else {
             if (-not (Get-Command dir-picker -ErrorAction SilentlyContinue) -or
                 -not (Get-Command python -ErrorAction SilentlyContinue)) {
@@ -707,7 +708,23 @@ function mc {
 function chezd { cl (Join-Path (Get-UserHome) '.local\share\chezmoi') }
 function conf { cl (Join-Path (Get-UserHome) '.config') }
 Set-Alias -Name confd -Value conf
-function nvimh { cl (Join-Path $env:LOCALAPPDATA 'nvim') }
+function Get-NvimConfigDir {
+    $base = if ($env:XDG_CONFIG_HOME -and $env:XDG_CONFIG_HOME.Trim()) {
+        $env:XDG_CONFIG_HOME.Trim()
+    } elseif ($env:LOCALAPPDATA -and $env:LOCALAPPDATA.Trim()) {
+        $env:LOCALAPPDATA.Trim()
+    } else {
+        Join-Path (Get-UserHome) 'AppData\Local'
+    }
+    $appName = if ($env:NVIM_APPNAME -and $env:NVIM_APPNAME.Trim()) {
+        $env:NVIM_APPNAME.Trim()
+    } else {
+        'nvim'
+    }
+    Join-Path $base $appName
+}
+
+function nvimh { cl (Get-NvimConfigDir) }
 function mycub { cl (Join-Path (Get-UserHome) 'my-cubrid') }
 function temp {
     Microsoft.PowerShell.Management\Set-Location -LiteralPath (Join-Path (Get-UserHome) 'temp')
@@ -748,7 +765,7 @@ function y {
     }
 }
 
-function nvimrc { & $env:EDITOR (Join-Path $env:LOCALAPPDATA 'nvim\init.lua') }
+function nvimrc { & $env:EDITOR (Join-Path (Get-NvimConfigDir) 'init.lua') }
 function Edit-Profile { & $env:EDITOR $PROFILE }
 function ali { & $env:EDITOR (Join-Path (Get-UserHome) 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1') }
 function prof { & $env:EDITOR (Join-Path (Get-UserHome) '.local\share\chezmoi\Documents\PowerShell\Microsoft.PowerShell_profile.ps1') }

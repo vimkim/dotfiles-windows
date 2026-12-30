@@ -2098,6 +2098,47 @@ class WindowsHelperTests(unittest.TestCase):
                 self.assertNotIn("InputLines", layout_result.stderr)
                 self.assertEqual(self.success(layout_result).splitlines()[-1], "dev")
 
+    def test_nvimh_resolves_localappdata_xdg_and_appname(self):
+        tmp_local = self.root / "nvim_local"
+        tmp_xdg = self.root / "nvim_xdg"
+        missing_local = self.root / "nvim_missing"
+        local_nvim = tmp_local / "nvim"
+        xdg_nvim = tmp_xdg / "nvim"
+        xdg_custom = tmp_xdg / "custom-nvim"
+        local_custom = tmp_local / "custom-nvim"
+        for path in (local_nvim, xdg_nvim, xdg_custom, local_custom, missing_local):
+            path.mkdir(parents=True)
+
+        cases = [
+            ("localappdata", {"LOCALAPPDATA": str(tmp_local), "XDG_CONFIG_HOME": "", "NVIM_APPNAME": ""}, local_nvim),
+            ("xdg_config_home", {"LOCALAPPDATA": str(tmp_local), "XDG_CONFIG_HOME": str(tmp_xdg), "NVIM_APPNAME": ""}, xdg_nvim),
+            ("xdg_appname", {"LOCALAPPDATA": str(tmp_local), "XDG_CONFIG_HOME": str(tmp_xdg), "NVIM_APPNAME": "custom-nvim"}, xdg_custom),
+            ("local_appname", {"LOCALAPPDATA": str(tmp_local), "XDG_CONFIG_HOME": "", "NVIM_APPNAME": "custom-nvim"}, local_custom),
+        ]
+        for label, extra, expected in cases:
+            with self.subTest(shell="nu", case=label):
+                result = self.aliases("nvimh | ignore; print $env.PWD", extra=extra)
+                self.assertEqual(self.success(result).splitlines()[-1], str(expected))
+            for shell in ("pwsh", "powershell"):
+                with self.subTest(shell=shell, case=label):
+                    result = self.run_ps(shell, "nvimh | Out-Null; (Get-Location).Path", extra=extra)
+                    self.assertEqual(self.success(result).splitlines()[-1], str(expected))
+
+        marker = self.file("should_not_list.txt")
+        missing_env = {"LOCALAPPDATA": str(missing_local), "XDG_CONFIG_HOME": "", "NVIM_APPNAME": ""}
+        expected_missing = str(missing_local / "nvim")
+        with self.subTest(shell="nu", case="missing"):
+            result = self.aliases("nvimh", extra=missing_env)
+            self.assertNotEqual(result.returncode, 0)
+            normalized_stderr = re.sub(r"\s+", " ", result.stderr)
+            self.assertIn(expected_missing, normalized_stderr)
+            self.assertNotIn("~/AppData/Local/nvim/", normalized_stderr)
+        for shell in ("pwsh", "powershell"):
+            with self.subTest(shell=shell, case="missing"):
+                result = self.run_ps(shell, "nvimh; (Get-Location).Path", extra=missing_env)
+                self.assertEqual(result.stdout.strip().splitlines()[-1], str(self.data))
+                self.assertNotIn(marker.name, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

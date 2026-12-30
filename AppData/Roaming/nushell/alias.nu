@@ -339,7 +339,24 @@ def lf [...file: string] {
 }
 
 alias lz = lazygit
-alias nvimh = cl '~/AppData/Local/nvim/'
+def _nvim_config_dir [] {
+  let xdg = ($env.XDG_CONFIG_HOME? | default "" | str trim)
+  let local = ($env.LOCALAPPDATA? | default "" | str trim)
+  let base = if ($xdg | is-not-empty) {
+    $xdg
+  } else if ($local | is-not-empty) {
+    $local
+  } else {
+    ($nu.home-dir | path join "AppData" "Local")
+  }
+  let appname = ($env.NVIM_APPNAME? | default "" | str trim)
+  let dir_name = if ($appname | is-not-empty) { $appname } else { "nvim" }
+  $base | path join $dir_name
+}
+
+def --env nvimh [] {
+  cl (_nvim_config_dir)
+}
 
 def --env mc [dir: string] {
   mkdir $dir
