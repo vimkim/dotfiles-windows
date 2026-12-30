@@ -1142,6 +1142,26 @@ function ts { tspin @args }
 function todo { & $env:EDITOR (Join-Path (Get-UserHome) '.todo.md') }
 function ppath { $env:Path -split ';' }
 
+function hc-tui {
+    $cfg = Join-Path $env:APPDATA 'hc-tui\config.toml'
+    $localExe = Join-Path (Get-UserHome) '.local\bin\hc-tui.exe'
+    $exe = if (Test-Path -LiteralPath $localExe -PathType Leaf) { $localExe } else { 'hc-tui.exe' }
+    $hadCfg = Test-Path Env:HERDR_CONFIG_PATH
+    $prevCfg = $env:HERDR_CONFIG_PATH
+    try {
+        if (-not $hadCfg -and (Test-Path -LiteralPath $cfg -PathType Leaf)) {
+            $env:HERDR_CONFIG_PATH = $cfg
+        }
+        & $exe @args
+    } finally {
+        if ($hadCfg) {
+            $env:HERDR_CONFIG_PATH = $prevCfg
+        } else {
+            Remove-Item Env:HERDR_CONFIG_PATH -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 $isInteractiveTopLevel = (
     $Host.Name -eq 'ConsoleHost' -and
     [Environment]::UserInteractive -and

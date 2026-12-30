@@ -1,0 +1,131 @@
+# Separate configuration for hc-tui (herdr-core TUI), aligned with
+# Linux dotfiles private_dot_config/hc-tui/config.toml.
+# New panes inherit herdr-core's own config.
+
+onboarding = false
+
+[experimental]
+pane_history = false
+
+[keys]
+prefix = "ctrl+a"
+
+# Workspaces follow sidebar order.
+workspace_picker = "alt+w"
+settings = "prefix+shift+s"
+goto = ["alt+g", "prefix+g", "prefix+j"]
+previous_workspace = ["alt+p", "alt+up"]
+next_workspace = ["alt+n", "alt+down"]
+new_workspace = []
+rename_workspace = "alt+shift+w"
+close_workspace = "prefix+shift+d"
+switch_workspace = ["alt+1..9", "prefix+shift+1..9"]
+
+# Tabs follow horizontal tab-bar order.
+new_tab = []
+rename_tab = "alt+shift+t"
+close_tab = "prefix+shift+x"
+previous_tab = ["alt+h", "alt+left"]
+next_tab = ["alt+i", "alt+right"]
+move_tab_previous = "alt+shift+h"
+move_tab_next = "alt+shift+i"
+# Shifted numbers are !, @, #, $, %, ^, &, *, (.
+switch_tab = "alt+shift+1..9"
+
+edit_scrollback = []
+copy_mode = "alt+s"
+focus_pane_down = "alt+j"
+focus_pane_up = "alt+k"
+focus_pane_right = "alt+l"
+last_pane = "prefix+shift+j"
+close_pane = "prefix+x"
+split_vertical = "alt+v"
+split_horizontal = "prefix+minus"
+zoom = "alt+f"
+
+[[keys.command]]
+key = "alt+e"
+type = "popup"
+persistent = false
+machine = "local"
+width = "95%"
+height = "90%"
+command = 'call "%USERPROFILE%\.local\bin\hc-edit-scrollback.cmd"'
+description = "edit scrollback in $EDITOR"
+
+[[keys.command]]
+key = "prefix+y"
+type = "popup"
+persistent = false
+machine = "local"
+width = "80%"
+height = "50%"
+command = 'call "%USERPROFILE%\.local\bin\hc-location.cmd" --popup'
+description = "copy current hc location"
+
+[[keys.command]]
+key = "alt+u"
+type = "shell"
+machine = "local"
+command = 'set "_HC_ENV=HC_FOCUSED_TERMINAL" && call "%USERPROFILE%\.local\bin\hc-attention.cmd" previous --quiet'
+description = "previous workspace needing attention"
+
+[[keys.command]]
+key = "alt+o"
+type = "shell"
+machine = "local"
+command = 'set "_HC_ENV=HC_FOCUSED_TERMINAL" && call "%USERPROFILE%\.local\bin\hc-attention.cmd" next --quiet'
+description = "next workspace needing attention"
+
+[[keys.command]]
+key = "alt+t"
+type = "shell"
+machine = "local"
+command = 'set "_HC_ENV=HC_FOCUSED_TERMINAL" && call "%USERPROFILE%\.local\bin\hc-next-to-current.cmd" tab --quiet'
+description = "new tab after current"
+
+[[keys.command]]
+key = "alt+c"
+type = "shell"
+machine = "local"
+command = 'set "_HC_ENV=HC_FOCUSED_TERMINAL" && call "%USERPROFILE%\.local\bin\hc-next-to-current.cmd" workspace --quiet'
+description = "new Space below current"
+
+[[keys.command]]
+key = "prefix+s"
+type = "shell"
+machine = "local"
+command = 'call "%USERPROFILE%\.local\bin\hc-sort-workspaces.cmd" --quiet'
+description = "sort workspaces (commander top, others by name, CBRD bottom)"
+
+[[keys.command]]
+key = ["alt+comma", "alt+shift+p", "alt+shift+up"]
+type = "shell"
+machine = "local"
+command = 'set "_HC_ENV=HC_FOCUSED_TERMINAL" && call "%USERPROFILE%\.local\bin\hc-move-workspace.cmd" up --quiet'
+description = "move workspace up"
+
+[[keys.command]]
+key = ["alt+.", "alt+shift+n", "alt+shift+down"]
+type = "shell"
+machine = "local"
+command = 'set "_HC_ENV=HC_FOCUSED_TERMINAL" && call "%USERPROFILE%\.local\bin\hc-move-workspace.cmd" down --quiet'
+description = "move workspace down"
+
+[ui]
+confirm_close = true
+prompt_new_tab_name = false
+# Native Windows uses the automatic drawn cursor to avoid ConPTY flicker.
+host_cursor = "auto"
+sidebar_max_width = 48
+pane_outer_borders = false
+pane_gaps = false
+
+[ui.toast]
+delivery = "herdr"
+
+[theme]
+name = "catppuccin"
+
+[theme.custom]
+overlay0 = "#cad3f5"
