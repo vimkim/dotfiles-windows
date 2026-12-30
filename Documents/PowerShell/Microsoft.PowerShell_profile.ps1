@@ -246,177 +246,38 @@ if (Get-Command zoxide -ErrorAction SilentlyContinue) {
 }
 
 ###############################################################################
-# Directory History (shared with Nushell dirlog.json)
+# Directory History (shared SQLite backend via dir_history.py)
 ###############################################################################
 
-function Get-DirHistoryFile {
-    Join-Path (Get-UserHome) '.local\share\nu\dirlog.json'
+function Quote-WindowsArgument {
+    param([Parameter(Mandatory = $true)][string]$Value)
+
+    if ($Value.Length -eq 0) { return '""' }
+    if ($Value -notmatch '[\s"]') { return $Value }
+    $escaped = [regex]::Replace($Value, '(\\*)"', '$1$1\"')
+    $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+    return '"' + $escaped + '"'
 }
 
-function Initialize-DirHistory {
-    $file = Get-DirHistoryFile
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-        Write-Utf8Text -Path $file -Content '[]'
-    }
-}
-
-function Get-DirHistory {
-    $file = Get-DirHistoryFile
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return @() }
-    try {
-        $text = Read-Utf8Text -Path $file
-        if ([string]::IsNullOrWhiteSpace($text)) { return @() }
-        $parsed = $text | ConvertFrom-Json
-        $dirs = @()
-        foreach ($entry in @($parsed)) {
-            if ($entry -is [string] -and -not [string]::IsNullOrWhiteSpace($entry)) {
-                $dirs += $entry
-            }
+function Resolve-DirHistoryCommand {
+    $scriptPath = Find-HelperScript -Name 'dir_history.py'
+    if ($scriptPath) {
+        $pyCmd = Get-Command py -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($pyCmd -and $pyCmd.Source) {
+            return @{ FilePath = $pyCmd.Source; PrefixArgs = @('-3', '-X', 'utf8', $scriptPath) }
         }
-        return $dirs
-    } catch {
-        return @()
-    }
-}
-
-function Save-DirHistory {
-    param([string[]]$Dirs = @())
-
-    $seen = @{}
-    $kept = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($dir in @($Dirs)) {
-        if (-not ($dir -is [string]) -or [string]::IsNullOrWhiteSpace($dir)) { continue }
-        if (-not $seen.ContainsKey($dir)) {
-            $seen[$dir] = $true
-            $kept.Add($dir)
-            if ($kept.Count -ge 150) { break }
+        $pythonCmd = Get-Command python -CommandType Application -All -ErrorAction SilentlyContinue |
+            Where-Object { $_.Source -and ($_.Source -notmatch '(?i)\\Microsoft\\WindowsApps\\') } |
+            Select-Object -First 1
+        if ($pythonCmd -and $pythonCmd.Source) {
+            return @{ FilePath = $pythonCmd.Source; PrefixArgs = @('-X', 'utf8', $scriptPath) }
         }
     }
-    $json = ConvertTo-Json -InputObject @($kept.ToArray())
-    Write-Utf8Text -Path (Get-DirHistoryFile) -Content $json
-}
-
-function Normalize-DirPath {
-    param([Parameter(Mandatory = $true)][string]$Path)
-    $full = [IO.Path]::GetFullPath($Path)
-    $root = [IO.Path]::GetPathRoot($full)
-    if ($full.Length -gt $root.Length) {
-        return $full.TrimEnd('\', '/')
+    $wrapper = Find-HelperScript -Name 'dir-history.cmd'
+    if ($wrapper) {
+        return @{ FilePath = $wrapper; PrefixArgs = @() }
     }
-    return $full
-}
-
-function Remove-DirHistoryEntries {
-    param([string[]]$Paths = @())
-    if (-not $Paths -or $Paths.Count -eq 0) { return }
-
-    $doomed = @{}
-    foreach ($p in @($Paths)) {
-        if ([string]::IsNullOrWhiteSpace($p)) { continue }
-        try {
-            $doomed[(Normalize-DirPath -Path $p)] = $true
-        } catch {
-            $doomed[$p.Trim()] = $true
-        }
-    }
-
-    $kept = @()
-    foreach ($dir in @(Get-DirHistory)) {
-        $norm = try { Normalize-DirPath -Path $dir } catch { $dir.Trim() }
-        if (-not $doomed.ContainsKey($norm)) {
-            $kept += $dir
-        }
-    }
-    Save-DirHistory -Dirs $kept
-}
-
-function Select-DirHistory {
-    param(
-        [switch]$Multi,
-        [string]$Header = 'Directory history (Enter=cd, Ctrl-C=cancel)'
-    )
-
-    $dirs = @(Get-DirHistory)
-    if ($dirs.Count -eq 0) { return @() }
-
-    $esc = [char]27
-    $colored = @($dirs | ForEach-Object { "$esc[34m$_$esc[0m" })
-    $fzfArgs = @('--height', '60%', '--reverse', '--ansi', '--header', $Header)
-    if ($Multi) { $fzfArgs += '--multi' }
-
-    return @(Invoke-ProfileFzf -InputLines $colored -Arguments $fzfArgs)
-}
-
-function Clear-StaleDirHistory {
-    $before = @(Get-DirHistory)
-    $kept = @($before | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
-    Save-DirHistory -Dirs $kept
-    $removed = $before.Count - $kept.Count
-    Write-Output "Pruned $removed stale path(s)."
-}
-
-function Remove-DirHistoryTargets {
-    param([string[]]$Dirs = @())
-    if (-not $Dirs -or $Dirs.Count -eq 0) { return }
-
-    Write-Output 'Selected for trash:'
-    foreach ($dir in $Dirs) {
-        Write-Output "  $dir"
-    }
-
-    $answer = Read-Host "Trash $($Dirs.Count) selected path(s)? [y/N]"
-    if ($null -eq $answer -or $answer.Trim().ToLowerInvariant() -ne 'y') {
-        Write-Output 'Delete cancelled.'
-        return
-    }
-
-    $cwdFull = Normalize-DirPath -Path (Get-Location).ProviderPath
-    $homeFull = Normalize-DirPath -Path (Get-UserHome)
-    $trashed = @()
-    $forgotten = @()
-    $skipped = @()
-
-    Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction SilentlyContinue
-
-    foreach ($dir in $Dirs) {
-        if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
-            $forgotten += $dir
-            continue
-        }
-
-        $full = Normalize-DirPath -Path $dir
-        $driveRoot = Normalize-DirPath -Path ([IO.Path]::GetPathRoot($full))
-        $fullPrefix = if ($full.EndsWith('\')) { $full } else { "$full\" }
-        $containsCwd = ($cwdFull.Equals($full, [System.StringComparison]::OrdinalIgnoreCase)) -or
-                       ($cwdFull.StartsWith($fullPrefix, [System.StringComparison]::OrdinalIgnoreCase))
-
-        if ($full.Equals($homeFull, [System.StringComparison]::OrdinalIgnoreCase) -or
-            $full.Equals($driveRoot, [System.StringComparison]::OrdinalIgnoreCase) -or
-            $containsCwd) {
-            Write-Output "Skipping protected/current path: $dir"
-            $skipped += $dir
-            continue
-        }
-
-        try {
-            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory(
-                $dir,
-                [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
-                [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
-            )
-            $trashed += $dir
-        } catch {
-            Write-Output "Failed to trash: $dir"
-            Write-Output $_.Exception.Message
-            $skipped += $dir
-        }
-    }
-
-    $toRemove = @($trashed) + @($forgotten)
-    if ($toRemove.Count -gt 0) {
-        Remove-DirHistoryEntries -Paths $toRemove
-    }
-    Write-Output "Trashed $($trashed.Count); forgot $($forgotten.Count) stale; skipped $($skipped.Count)."
+    return $null
 }
 
 function global:Record-DirHistory {
@@ -426,10 +287,30 @@ function global:Record-DirHistory {
     if ([string]::IsNullOrWhiteSpace($current)) { return }
     if ($current -ceq $global:__dir_history_last) { return }
 
+    $cmd = Resolve-DirHistoryCommand
+    if ($null -eq $cmd) { return }
     $global:__dir_history_last = $current
-    Initialize-DirHistory
-    $existing = @(Get-DirHistory)
-    Save-DirHistory -Dirs (@($current) + $existing)
+
+    $recordArgs = @($cmd.PrefixArgs) + @('record', '--', $current)
+    $isInteractive = (
+        $Host.Name -eq 'ConsoleHost' -and
+        -not [Console]::IsInputRedirected -and
+        [string]::IsNullOrEmpty($env:DIR_HISTORY_SYNC_RECORD)
+    )
+    if ($isInteractive) {
+        try {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $cmd.FilePath
+            $psi.Arguments = (@($recordArgs | ForEach-Object { Quote-WindowsArgument -Value $_ }) -join ' ')
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $null = [System.Diagnostics.Process]::Start($psi)
+            return
+        } catch {
+            Write-Verbose "Async dir-history record failed; falling back to sync: $($_.Exception.Message)"
+        }
+    }
+    & $cmd.FilePath @recordArgs | Out-Null
 }
 
 if (-not $global:__dir_history_hooked) {
@@ -455,7 +336,19 @@ if (-not $global:__dir_history_hooked) {
 }
 
 function view-dir-history {
-    Get-DirHistory
+    $cmd = Resolve-DirHistoryCommand
+    if ($null -eq $cmd) {
+        Write-Warning 'dir-history requires dir_history.py and Python 3.'
+        return @()
+    }
+    $listArgs = @($cmd.PrefixArgs) + @('list', '--json')
+    $raw = Invoke-WithUtf8Encoding { & $cmd.FilePath @listArgs }
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace((@($raw) -join ''))) {
+        return @()
+    }
+    $parsed = (@($raw) -join "`n") | ConvertFrom-Json
+    if ($null -eq $parsed) { return @() }
+    return @($parsed)
 }
 Set-Alias -Name vh -Value view-dir-history
 
@@ -466,45 +359,38 @@ function cd-dir-history {
         [Alias('p')][switch]$Prune
     )
 
-    Initialize-DirHistory
     $modeCount = @($Forget, $Delete, $Prune | Where-Object { $_ }).Count
     if ($modeCount -gt 1) {
         Write-Output 'Use only one of -Forget, -Delete, or -Prune.'
         return
     }
-    if ($Prune) {
-        Clear-StaleDirHistory
+
+    $cmd = Resolve-DirHistoryCommand
+    if ($null -eq $cmd) {
+        Write-Warning 'dir-history requires dir_history.py and Python 3.'
         return
     }
 
-    $selected = @(if ($Forget) {
-        Select-DirHistory -Multi -Header 'TAB=multi, Enter=forget selected'
-    } elseif ($Delete) {
-        Select-DirHistory -Multi -Header 'TAB=multi, Enter=trash selected'
-    } else {
-        Select-DirHistory
-    })
-
-    if ($selected.Count -eq 0) {
-        Write-Output 'No directory selected.'
-        return
-    }
-    if ($Forget) {
-        Remove-DirHistoryEntries -Paths $selected
-        return
-    }
-    if ($Delete) {
-        Remove-DirHistoryTargets -Dirs $selected
+    if ($Forget -or $Delete -or $Prune) {
+        $flag = if ($Forget) { '--forget' } elseif ($Delete) { '--delete' } else { '--prune' }
+        $actionArgs = @($cmd.PrefixArgs) + @('pick', $flag)
+        & $cmd.FilePath @actionArgs
         return
     }
 
-    $dir = $selected[0]
-    if (Test-Path -LiteralPath $dir -PathType Container) {
-        Microsoft.PowerShell.Management\Set-Location -LiteralPath $dir
-        Record-DirHistory
-    } else {
-        Remove-DirHistoryEntries -Paths @($dir)
-        Write-Output "Removed missing path from history: $dir"
+    # Keep stderr attached to the console so Windows fzf honors --height instead of falling back to fullscreen.
+    $pickArgs = @($cmd.PrefixArgs) + @('pick', '--json')
+    $raw = Invoke-WithUtf8Encoding { & $cmd.FilePath @pickArgs }
+    if ($LASTEXITCODE -in @(1, 130)) { return }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "dir-history exited with status $LASTEXITCODE"
+        return
+    }
+    $text = (@($raw) -join "`n").Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) { return }
+    $dir = $text | ConvertFrom-Json
+    if (-not [string]::IsNullOrWhiteSpace($dir)) {
+        cl $dir
     }
 }
 Set-Alias -Name ch -Value cd-dir-history

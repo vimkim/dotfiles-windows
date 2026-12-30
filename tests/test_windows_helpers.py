@@ -1161,83 +1161,106 @@ class WindowsHelperTests(unittest.TestCase):
 
     def test_powershell_dir_history_ch_vh_chf_chp_chd(self):
         dir_a = self.directory("한글 dirA", 100)
+        (Path(dir_a) / "listed_marker.txt").write_text("ok", encoding="utf-8")
         dir_b = self.directory("dir UniqueB", 200)
         dir_c = self.directory("stale dirC", 300)
+        dir_auto = self.directory("auto_stale_dir", 350)
         dir_bare = self.directory("bare_cd_dir", 400)
         for shell in ("pwsh", "powershell"):
             with self.subTest(shell=shell):
+                dir_c.mkdir(exist_ok=True)
+                dir_auto.mkdir(exist_ok=True)
                 ps_home = self.root / f"hist_home_{shell}"
-                extra = {"HOME": str(ps_home), "USERPROFILE": str(ps_home)}
-                self.success(self.run_ps(shell, f"cl '{dir_a}'; cl '{dir_b}'; cl '{dir_c}'", extra=extra))
-                dirlog = ps_home / ".local/share/nu/dirlog.json"
-                raw = dirlog.read_bytes()
-                self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
-                entries = json.loads(raw.decode("utf-8"))
-                self.assertEqual(entries[:3], [str(dir_c), str(dir_b), str(dir_a)])
+                ps_state = self.root / f"hist_state_{shell}"
+                extra = {
+                    "HOME": str(ps_home),
+                    "USERPROFILE": str(ps_home),
+                    "XDG_STATE_HOME": str(ps_state),
+                }
+                self.success(self.run_ps(shell, f"cl '{dir_a}'; cl '{dir_b}'; cl '{dir_c}'; cl '{dir_auto}'", extra=extra))
+                db_path = ps_state / "dir-history/history.sqlite3"
+                self.assertTrue(db_path.is_file())
+                entries = json.loads(self.success(self.python("dir_history.py", "list", "--json", extra=extra)))
+                self.assertEqual(entries[:4], [str(dir_auto), str(dir_c), str(dir_b), str(dir_a)])
 
                 bare_cmd = f"Set-Location -LiteralPath '{dir_bare}'"
                 if shell == "powershell":
                     bare_cmd += "; $null = prompt"
                 self.success(self.run_ps(shell, bare_cmd, extra=extra))
-                self.assertEqual(json.loads(dirlog.read_text(encoding="utf-8"))[0], str(dir_bare))
+                entries = json.loads(self.success(self.python("dir_history.py", "list", "--json", extra=extra)))
+                self.assertEqual(entries[0], str(dir_bare))
 
                 nu_loaded = json.loads(self.success(self.run_command([
-                    NU, "--no-config-file", "-c", f"open {json.dumps(str(dirlog), ensure_ascii=False)} | to json"
-                ])))
-                self.assertEqual(nu_loaded[:4], [str(dir_bare), str(dir_c), str(dir_b), str(dir_a)])
+                    NU, "--no-config-file", "-c",
+                    f"source {json.dumps(str(REPO / 'AppData/Roaming/nushell/dir-history.nu'), ensure_ascii=False)}; vh | to json",
+                ], extra=extra)))
+                self.assertEqual(nu_loaded[:5], [str(dir_bare), str(dir_auto), str(dir_c), str(dir_b), str(dir_a)])
 
                 vh_out = self.success(self.run_ps(shell, "vh", extra=extra))
                 self.assertIn(str(dir_a), vh_out)
 
-                jumped = self.success(self.run_ps(
+                # First ch of the day silently auto-prunes dir_auto, navigates via cl, and lists contents.
+                shutil.rmtree(dir_auto)
+                ch_out = self.success(self.run_ps(
                     shell,
                     "ch; (Get-Location).Path",
                     extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dirA"},
-                )).splitlines()[-1]
-                self.assertEqual(jumped, str(dir_a))
+                ))
+                self.assertIn("listed_marker.txt", ch_out)
+                self.assertEqual(ch_out.splitlines()[-1], str(dir_a))
+                entries = json.loads(self.success(self.python("dir_history.py", "list", "--json", extra=extra)))
+                self.assertNotIn(str(dir_auto), entries)
 
+                # Same-day prune already ran; selecting a newly deleted path removes that entry.
                 shutil.rmtree(dir_c)
-                stale_msg = self.success(self.run_ps(
+                stale_res = self.run_ps(
                     shell,
                     "ch",
                     extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dirC"},
-                ))
-                self.assertIn("Removed missing path from history:", stale_msg)
-                self.assertNotIn(str(dir_c), json.loads(dirlog.read_text(encoding="utf-8")))
+                )
+                self.assertEqual(stale_res.returncode, 0, stale_res.stderr)
+                self.assertIn("Removed missing path from history:", stale_res.stderr)
+                entries = json.loads(self.success(self.python("dir_history.py", "list", "--json", extra=extra)))
+                self.assertNotIn(str(dir_c), entries)
 
                 self.success(self.run_ps(
                     shell,
                     "chf",
                     extra={**extra, "FZF_DEFAULT_OPTS": "--filter=UniqueB"},
                 ))
-                self.assertNotIn(str(dir_b), json.loads(dirlog.read_text(encoding="utf-8")))
+                entries = json.loads(self.success(self.python("dir_history.py", "list", "--json", extra=extra)))
+                self.assertNotIn(str(dir_b), entries)
 
-                missing = self.data / "missing_entry"
-                data = json.loads(dirlog.read_text(encoding="utf-8"))
-                dirlog.write_text(json.dumps([str(missing), *data], ensure_ascii=False), encoding="utf-8")
-                prune_out = self.success(self.run_ps(shell, "chp", extra=extra))
-                self.assertIn("Pruned 1 stale path(s).", prune_out)
-                self.assertNotIn(str(missing), json.loads(dirlog.read_text(encoding="utf-8")))
+                missing = self.directory(f"missing_entry_{shell}", 500)
+                self.success(self.python("dir_history.py", "record", "--", str(missing), extra=extra))
+                shutil.rmtree(missing)
+                prune_res = self.run_ps(shell, "chp", extra=extra)
+                self.assertEqual(prune_res.returncode, 0, prune_res.stderr)
+                self.assertIn("Pruned 1 stale path(s).", prune_res.stderr + prune_res.stdout)
+                entries = json.loads(self.success(self.python("dir_history.py", "list", "--json", extra=extra)))
+                self.assertNotIn(str(missing), entries)
 
-                cancel_out = self.success(self.run_ps(
+                cancel_res = self.run_ps(
                     shell,
                     "chd",
                     extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dirA"},
                     stdin="n\n",
-                ))
-                self.assertIn("Delete cancelled.", cancel_out)
+                )
+                self.assertEqual(cancel_res.returncode, 0, cancel_res.stderr)
+                self.assertIn("Delete cancelled.", cancel_res.stderr + cancel_res.stdout)
                 self.assertTrue(dir_a.exists())
 
-                skip_out = self.success(self.run_ps(
+                skip_res = self.run_ps(
                     shell,
                     f"Set-Location -LiteralPath '{dir_a}'; chd",
                     extra={**extra, "FZF_DEFAULT_OPTS": "--filter=dirA"},
                     stdin="y\n",
-                ))
-                self.assertIn("Skipping protected/current path:", skip_out)
-                self.assertIn("skipped 1.", skip_out)
+                )
+                self.assertEqual(skip_res.returncode, 0, skip_res.stderr)
+                skip_combined = skip_res.stderr + skip_res.stdout
+                self.assertIn("Skipping protected/current path:", skip_combined)
+                self.assertIn("skipped 1.", skip_combined)
                 self.assertTrue(dir_a.exists())
-                dir_c.mkdir(exist_ok=True)
 
     def test_powershell_bookmarks_and_nushell_interop(self):
         dir_a = self.directory("북마크 한글", 100)
