@@ -155,8 +155,9 @@ Notes:
     *(Note: Templates or quoted shell commands inside `herdr-core` may need `sh` on `PATH`, such as from Git for Windows. The repository retains legacy `AppData/Roaming/herdr/config.toml` and `dot_local/bin/herdr_*.py` helpers for classic `herdr` TUI compatibility.)*
 
   - `diffnav`: Optional diff pager used by `dn`; falls back to `less` when absent.
-  - `mise` runtimes: `dot_config/mise/config.toml` declares `go`, `node`,
-    `python`, and `rust = "latest"`. Run `mise install` manually when needed.
+  - `mise` runtimes: `dot_config/mise/config.toml` declares `go`, `node`, and
+    `python` (Rust is managed via `rustup` / `rust-toolchain.toml`). Run
+    `mise install` manually when needed.
   - `zoxide`: Optional for daily shell use (`config.nu` guards it, and
     `tests/test_windows_helpers.py` skips `zoxide`-specific tests when absent).
 
