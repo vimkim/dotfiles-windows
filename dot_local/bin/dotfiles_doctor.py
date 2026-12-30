@@ -54,17 +54,6 @@ FONT_HINTS: dict[str, str] = {
         "https://github.com/kuskhan/jetendard/releases) and restart "
         "Windows Terminal."
     ),
-    "D2KodingLigature Nerd Font Propo": (
-        "Install D2Coding.zip from Nerd Fonts v3.5+ releases "
-        "(https://github.com/ryanoasis/nerd-fonts/releases) and restart "
-        "Windows Terminal."
-    ),
-    "D2CodingLigature Nerd Font Propo": (
-        "Install D2Coding.zip from Nerd Fonts v3.4.0 releases "
-        "(https://github.com/ryanoasis/nerd-fonts/releases; Nerd Fonts v3.5+ "
-        "renamed this family to 'D2KodingLigature Nerd Font Propo') and "
-        "restart Windows Terminal."
-    ),
 }
 
 DEFAULT_FONT_HINT = (
@@ -163,7 +152,7 @@ class DirectWriteFontChecker:
     """Query Windows DirectWrite system font collection for exact family names.
 
     Avoids GDI EnumFontFamiliesExW's 31-character LF_FACESIZE truncation so
-    names like 'D2CodingLigature Nerd Font Propo' resolve accurately.
+    long font family names (over 31 characters) resolve accurately.
     """
 
     def __init__(self) -> None:

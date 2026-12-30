@@ -232,10 +232,8 @@ class DotfilesDoctorTests(unittest.TestCase):
             self.assertTrue(dw.available, dw.error)
             self.assertTrue(dw.has_family("Segoe UI"))
             self.assertTrue(dw.has_family("Flog Symbols"))
-            self.assertTrue(
-                dw.has_family("D2KodingLigature Nerd Font Propo")
-                or dw.has_family("D2CodingLigature Nerd Font Propo")
-            )
+            self.assertTrue(dw.has_family("Maple Mono NF"))
+            self.assertTrue(dw.has_family("Jetendard"))
             self.assertFalse(dw.has_family("FlogSymbols"))
             self.assertFalse(dw.has_family("NonexistentFontFamilyXYZ123"))
 
