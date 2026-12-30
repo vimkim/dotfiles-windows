@@ -284,12 +284,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        target = (
-            args.terminal
-            or os.environ.get("HC_FOCUSED_TERMINAL")
-            or os.environ.get("HC_TERMINAL_ID")
-            or ""
-        ).strip()
+        target = (args.terminal or "").strip()
+        if not target:
+            focused = os.environ.get("HC_FOCUSED_TERMINAL", "").strip()
+            if focused:
+                machine = os.environ.get("HC_FOCUSED_MACHINE", "").strip()
+                target = f"{machine}/{focused}" if (machine and "/" not in focused) else focused
+            else:
+                target = os.environ.get("HC_TERMINAL_ID", "").strip()
         if not target:
             raise LocationError("no target terminal (--terminal, HC_FOCUSED_TERMINAL, or HC_TERMINAL_ID)")
         location = build_location(fetch_terminal(target))

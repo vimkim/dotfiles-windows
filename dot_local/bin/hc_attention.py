@@ -499,12 +499,18 @@ def main(argv: list[str] | None = None) -> int:
                 for agent in agents
             ]
         else:
-            current = (
-                args.terminal
-                or os.environ.get("HC_FOCUSED_TERMINAL")
-                or os.environ.get("HC_TERMINAL_ID")
-                or ""
-            ).strip()
+            current = (args.terminal or "").strip()
+            if not current:
+                focused = os.environ.get("HC_FOCUSED_TERMINAL", "").strip()
+                if focused:
+                    machine = os.environ.get("HC_FOCUSED_MACHINE", "").strip()
+                    current = (
+                        f"{machine}/{focused}"
+                        if (machine and "/" not in focused)
+                        else focused
+                    )
+                else:
+                    current = os.environ.get("HC_TERMINAL_ID", "").strip()
             current_space = terminal_to_space.get(current)
             space_keys = [sk for sk, _ in ordered_spaces]
             if not current or current_space not in space_keys:

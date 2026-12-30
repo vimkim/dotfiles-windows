@@ -42,12 +42,14 @@ def resolve_editor() -> list[str] | None:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    target = (
-        (args[0] if args else "")
-        or os.environ.get("HC_FOCUSED_TERMINAL")
-        or os.environ.get("HC_TERMINAL_ID")
-        or ""
-    ).strip()
+    target = (args[0] if args else "").strip()
+    if not target:
+        focused = os.environ.get("HC_FOCUSED_TERMINAL", "").strip()
+        if focused:
+            machine = os.environ.get("HC_FOCUSED_MACHINE", "").strip()
+            target = f"{machine}/{focused}" if (machine and "/" not in focused) else focused
+        else:
+            target = os.environ.get("HC_TERMINAL_ID", "").strip()
     if not target:
         print("hc-edit-scrollback: target terminal is not set", file=sys.stderr)
         return 1
