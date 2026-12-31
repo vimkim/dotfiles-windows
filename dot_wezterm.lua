@@ -2,10 +2,76 @@ local wezterm = require("wezterm")
 local mux = wezterm.mux
 local config = wezterm.config_builder()
 
-config.color_scheme = "Catppuccin Frappe"
-config.window_decorations = "RESIZE"
+-- Match Windows Terminal "Ghostty Default" scheme
+config.color_schemes = {
+	["Ghostty Default"] = {
+		foreground = "#FFFFFF",
+		background = "#282C34",
+		cursor_bg = "#FFFFFF",
+		cursor_fg = "#282C34",
+		cursor_border = "#FFFFFF",
+		selection_bg = "#FFFFFF",
+		selection_fg = "#282C34",
+		ansi = {
+			"#1D1F21",
+			"#CC6666",
+			"#B5BD68",
+			"#F0C674",
+			"#81A2BE",
+			"#B294BB",
+			"#8ABEB7",
+			"#C5C8C6",
+		},
+		brights = {
+			"#666666",
+			"#D54E53",
+			"#B9CA4A",
+			"#E7C547",
+			"#7AA6DA",
+			"#C397D8",
+			"#70C0B1",
+			"#EAEAEA",
+		},
+		tab_bar = {
+			background = "#1E2228",
+			inactive_tab_edge = "#343A46",
+			active_tab = {
+				bg_color = "#282C34",
+				fg_color = "#FFFFFF",
+			},
+			inactive_tab = {
+				bg_color = "#1E2228",
+				fg_color = "#9DA5B4",
+			},
+			inactive_tab_hover = {
+				bg_color = "#2C313C",
+				fg_color = "#EAEAEA",
+			},
+			new_tab = {
+				bg_color = "#1E2228",
+				fg_color = "#9DA5B4",
+			},
+			new_tab_hover = {
+				bg_color = "#2C313C",
+				fg_color = "#FFFFFF",
+			},
+		},
+	},
+}
+config.color_scheme = "Ghostty Default"
+-- config.color_scheme = "Catppuccin Frappe"
+
+config.window_decorations = "INTEGRATED_BUTTONS|RESIZE"
 config.enable_tab_bar = true
-config.hide_tab_bar_if_only_one_tab = true
+config.hide_tab_bar_if_only_one_tab = false
+config.use_fancy_tab_bar = true
+config.tab_bar_at_bottom = false
+config.show_new_tab_button_in_tab_bar = true
+config.show_close_tab_button_in_tabs = true
+config.window_frame = {
+	active_titlebar_bg = "#1E2228",
+	inactive_titlebar_bg = "#181B20",
+}
 
 wezterm.on("gui-startup", function(cmd)
 	local _, _, window = mux.spawn_window(cmd or {})
@@ -23,15 +89,18 @@ config.wsl_domains = {
 config.default_prog = { "wsl.exe", "--distribution", "Ubuntu", "--cd", "~" }
 
 config.font = wezterm.font_with_fallback({
-	{ family = "Maple Mono NF", weight = "Bold" },
-	{ family = "Jetendard", weight = "Bold" },
-	{ family = "Flog Symbols" },
+	"Maple Mono NF",
+	"Jetendard",
+	"Flog Symbols",
 })
-config.font_size = 12.0
-config.line_height = 0.9
+config.font_size = 14.0
+-- WT cellHeight "1.4" resolves to 1.4 * fontSizeInPx; Maple Mono NF natural advance
+-- height is (1020 + 300) / 1000 = 1.32 * fontSizeInPx, so 1.32 * 1.06 ~= 1.4.
+config.line_height = 1.06
+config.bold_brightens_ansi_colors = "BrightAndBold"
 
-config.window_background_opacity = 0.5
-config.win32_system_backdrop = "Acrylic"
+-- config.window_background_opacity = 0.5
+-- config.win32_system_backdrop = "Acrylic"
 
 config.launch_menu = {
 	{
@@ -53,10 +122,10 @@ config.launch_menu = {
 }
 
 config.window_padding = {
-	left = 10,
-	right = 0,
-	top = 0,
-	bottom = 0,
+	left = 4,
+	right = 4,
+	top = 4,
+	bottom = 4,
 }
 
 return config
