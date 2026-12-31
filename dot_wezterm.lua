@@ -73,9 +73,28 @@ config.window_frame = {
 	inactive_titlebar_bg = "#181B20",
 }
 
+-- Start every new window maximized (not fullscreen)
+local maximized_windows = wezterm.GLOBAL.maximized_windows or {}
+wezterm.GLOBAL.maximized_windows = maximized_windows
+
+local function maximize_once(gui_window)
+	if not gui_window then
+		return
+	end
+	local id = gui_window:window_id()
+	if not maximized_windows[id] then
+		maximized_windows[id] = true
+		gui_window:maximize()
+	end
+end
+
 wezterm.on("gui-startup", function(cmd)
 	local _, _, window = mux.spawn_window(cmd or {})
-	window:gui_window():maximize()
+	maximize_once(window:gui_window())
+end)
+
+wezterm.on("window-config-reloaded", function(window, _pane)
+	maximize_once(window)
 end)
 
 config.wsl_domains = {
@@ -92,6 +111,7 @@ config.font = wezterm.font_with_fallback({
 	"Maple Mono NF",
 	"Jetendard",
 	"Flog Symbols",
+	"JetBrains Mono",
 })
 config.font_size = 14.0
 -- WT cellHeight "1.4" resolves to 1.4 * fontSizeInPx; Maple Mono NF natural advance
