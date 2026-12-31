@@ -77,12 +77,17 @@ into another shell's deletion or move commands.
 
 ## Git workflow
 
-1. Inspect the current branch, worktrees, and status. Preserve unrelated user
-   changes throughout.
+1. **Worktree-first hard gate (before any file edit)**: Inspect the current
+   branch (`git branch --show-current`), worktrees (`git worktree list`), and
+   status before creating, editing, or committing any file. Preserve unrelated
+   user changes throughout.
 2. Choose the checkout by the starting branch:
-   - `main`, `develop`, or `feature/*`: create or reuse a sibling task worktree
-     with a separate topic branch based on that branch. Record the starting
-     branch as the merge destination. Quote absolute Windows worktree paths.
+   - `main`, `develop`, or `feature/*`: never edit, create, or commit files
+     directly in that checkout—not even for a one-line, README, or docs edit,
+     and even in a solo personal repository. Before the first file edit, create
+     or reuse a sibling task worktree with a separate topic branch based on
+     that branch, make all edits there, and record the starting branch as the
+     merge destination. Quote absolute Windows worktree paths.
    - Any other named branch: work directly in the current checkout; do not
      create another worktree. For later integration, use the repository's
      documented or agreed destination.
